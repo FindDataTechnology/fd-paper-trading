@@ -463,3 +463,28 @@ async def test_weight_track_backtest_accepts_and_records_risk_overlay(
     # 0.99 的止损在正常行情里不会触发 —— 验的是"配了就被记住"，不是"必触发"。
     assert detail["params"]["risk_config"]["stop_loss_pct"] == "0.99" or \
         float(detail["params"]["risk_config"]["stop_loss_pct"]) == pytest.approx(0.99)
+
+
+@pytest.mark.asyncio
+async def test_weight_backtest_attaches_requested_benchmark(client, auth_headers):
+    """权重轨也要把基准附上结果，而不是只在参数里记一笔。
+
+    2026-11-30 实测：MCP 透传 `benchmarks` 之后，权重轨 run 的
+    `benchmark_config` 仍为 null——因为 `_attach_benchmarks` 只在单标的/走查路径被调用。
+    这条用例判的是"结果里有基准记录"，不是"参数里有请求"。
+    """
+    headers = await auth_headers()
+    sid = await _make_strategy(client, headers, spec=WEIGHT_SPEC_RISK)
+    r = await client.post(
+        f"/api/v1/strategies/{sid}/backtests",
+        json={**_risk_window(), "benchmarks": ["AAPL"]},
+        headers=headers,
+    )
+    assert r.status_code == 202, r.json()
+    done = await _wait_terminal_spaced(client, headers, r.json()["id"])
+    assert done["status"] == "COMPLETED", done.get("error")
+    assert done["benchmark_config"] == ["AAPL"]
+    results = done["benchmark_results"]
+    assert results and results[0]["symbol"] == "AAPL"
+    # 两种都算通过：可用则带相对指标；不可用则必须给出原因——静默省略才是失败。
+    assert results[0]["available"] is True or results[0]["reason"]

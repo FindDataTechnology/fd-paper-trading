@@ -671,6 +671,10 @@ async def _run_backtest(app, run_id: uuid.UUID) -> None:
                     for d, e in result.equity_points
                 )
                 await _attach_extended_stats(app, run, result.equity_points)
+                await _attach_benchmarks(
+                    app, run, result.equity_points, start, end,
+                    run.params.get("benchmarks"),
+                )
             else:
                 risk_cfg = RiskConfig.from_dict(run.params.get("risk"))
                 result = await _replay_single_symbol(
