@@ -4,8 +4,10 @@
 Real-store execution of the five 6.4 fixes, each per the revised
 adaptive-rotation-pack spec:
 
-1. residual momentum: regression-residual return momentum over a NAMED 60-day
-   window, with a non-degeneracy self-check (all-zero = implementation error);
+1. residual momentum: OUT-OF-SAMPLE regression residuals (alpha/beta fitted on
+   the 120-day window BEFORE the momentum window) summed over a NAMED 60-day
+   momentum window, with a non-degeneracy self-check (near-zero or
+   undispersed = implementation error);
 2. IR lookback window explicit: 60-day window named in the output, per-group
    IR vs the (declared) reference;
 3. group-count feasibility: universe must support >= 3 groups x >= 4 members;
@@ -35,7 +37,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 sys.path.insert(0, os.path.dirname(__file__))  # 同目录的 _evidence_source
 from _evidence_source import EvidenceSourceError, open_provider  # noqa: E402
 
-RESIDUAL_WINDOW = 60          # named window (design D1)
+RESIDUAL_WINDOW = 60          # named momentum window (design D1)
+ESTIMATE_WINDOW = 120         # out-of-sample estimation window before it
 IR_WINDOW = 60                # named IR lookback
 MIN_GROUP_MEMBERS = 4
 MIN_GROUPS = 3
@@ -49,18 +52,27 @@ GROUPS_CANDIDATE = {
 }
 
 
-def residual_momentum(stock_returns, market_returns, window=RESIDUAL_WINDOW):
-    """Design D1 definition: regress stock on market returns over the window,
-    take residual returns, sum them (60-day residual return momentum).
+def residual_momentum(stock_returns, market_returns, window=RESIDUAL_WINDOW,
+                      estimate_window=ESTIMATE_WINDOW):
+    """Out-of-sample residual momentum.
 
-    Returns None when the window lacks data. Non-degenerate by construction
-    unless the residual stream is literally all-zero (self-checked below).
+    Estimate alpha/beta over the ``estimate_window`` days BEFORE the momentum
+    window, then sum the residuals over the momentum window:
+    ``RM = sum(r_i - alpha - beta*r_m)`` for the last ``window`` days.
+
+    The two windows MUST NOT overlap: with an intercept, OLS residuals over the
+    same window the coefficients were fitted on sum to exactly zero
+    (alpha = mean(y) - beta*mean(x) => sum(resid) = 0), which made the 2026-10
+    definition identically degenerate on real data (measured 2026-11-29).
+    Out-of-sample residuals are not tied by that normal equation.
+
+    Returns None when there is not enough history for both windows.
     """
     n = min(len(stock_returns), len(market_returns))
-    if n < window:
+    if n < window + estimate_window:
         return None
-    xs = market_returns[n - window:]
-    ys = stock_returns[n - window:]
+    xs = market_returns[n - window - estimate_window:n - window]
+    ys = stock_returns[n - window - estimate_window:n - window]
     mx = statistics.mean(xs)
     my = statistics.mean(ys)
     sxx = sum((x - mx) ** 2 for x in xs)
@@ -68,7 +80,9 @@ def residual_momentum(stock_returns, market_returns, window=RESIDUAL_WINDOW):
         return None
     beta = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
     alpha = my - beta * mx
-    residuals = [y - (alpha + beta * x) for x, y in zip(xs, ys)]
+    residuals = [y - (alpha + beta * x)
+                 for x, y in zip(market_returns[n - window:],
+                                 stock_returns[n - window:])]
     return sum(residuals)
 
 
@@ -176,26 +190,35 @@ async def main() -> int:
     universe_codes = list(bars_by_symbol)
     market_returns = market_series(bars_by_symbol, all_dates)
 
-    # ---- 3.1 residual momentum (named 60-day window) + non-degeneracy ----
-    print(f"\n== 3.1 residual momentum (regression residuals, window={RESIDUAL_WINDOW}) ==")
+    # ---- 3.1 residual momentum (estimate 120 then sum 60) + non-degeneracy ----
+    print(f"\n== 3.1 residual momentum (out-of-sample residuals, "
+          f"estimate={ESTIMATE_WINDOW} momentum={RESIDUAL_WINDOW}) ==")
     scores = {}
     degenerate = 0
     for code in universe_codes:
-        sr = returns_from_bars(bars_by_symbol[code], RESIDUAL_WINDOW)
+        sr = returns_from_bars(bars_by_symbol[code],
+                               RESIDUAL_WINDOW + ESTIMATE_WINDOW)
         # align: use the market series truncated to this stock's own axis
         stock_dates = [datetime_key(b) for b in bars_by_symbol[code]]
         mr_aligned = [market_returns[date_index[d]] for d in stock_dates
                       if d in date_index]
-        m = residual_momentum(sr, mr_aligned[1:], RESIDUAL_WINDOW)
+        m = residual_momentum(sr, mr_aligned[1:], RESIDUAL_WINDOW,
+                              ESTIMATE_WINDOW)
         if m is None:
             continue
-        if abs(m) < 1e-12:
+        # 1e-6, not 1e-12: machine noise is ~1e-17, but a definition that
+        # regresses and sums over the SAME window lands exactly on 0.
+        if abs(m) < 1e-6:
             degenerate += 1
         scores[code] = m
         print(f"   {code}: residual momentum = {m:+.6f}")
-    non_degenerate = len(scores) > 0 and degenerate < len(scores)
-    check("residual momentum non-degenerate (not all-zero)", non_degenerate,
-          f"{len(scores)} scored, {degenerate} degenerate")
+    values = list(scores.values())
+    dispersed = bool(values) and (max(values) - min(values)) > 1e-6
+    non_degenerate = len(scores) > 0 and degenerate < len(scores) and dispersed
+    check("residual momentum non-degenerate and dispersed", non_degenerate,
+          f"{len(scores)} scored, {degenerate} near-zero, "
+          f"dispersion={max(values) - min(values):+.6f}" if values
+          else "no scores")
 
     # ---- 3.2 group IR with EXPLICIT window, robust-Z ranking within groups ----
     print(f"\n== 3.2 group IR (window={IR_WINDOW}, explicit; reference DECLARED: "
