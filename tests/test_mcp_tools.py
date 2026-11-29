@@ -320,3 +320,31 @@ def test_start_strategy_transmits_risk_overlay(mcp):
     assert plain.get("success") is True, plain
     assert "risk" not in plain["run"]["params"], plain["run"]["params"]
     mcp_server.stop_strategy(plain["run"]["id"])
+
+
+def test_run_backtest_transmits_benchmarks(mcp):
+    """benchmarks 必须真的送进 HTTP 请求。
+
+    2026-11-30 实测：技能让模型用 `benchmark 000300` 跑回测，MCP 工具签名里
+    根本没有这个参数，run 的 benchmark_config/benchmark_results 全为 null，
+    模型只能另取指数手算对照。判据同样放在 run.params 快照上。
+    """
+    from datetime import date, timedelta
+
+    created = mcp_server.create_strategy(name="bench bt", spec=DCA_SPEC)
+    sid = created["strategy"]["id"]
+    end = date.today()
+    start = end - timedelta(days=20)
+
+    started = mcp_server.run_backtest(
+        sid, start.isoformat(), end.isoformat(), benchmarks=["000300.SS"]
+    )
+    assert started["success"] is True, started
+    assert started["run"]["params"]["benchmarks"] == ["000300.SS"]
+
+    plain = mcp_server.run_backtest(sid, start.isoformat(), end.isoformat())
+    assert plain["success"] is True, plain
+    assert "benchmarks" not in plain["run"]["params"]
+
+    _wait_terminal(started["run"]["id"])
+    _wait_terminal(plain["run"]["id"])

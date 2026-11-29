@@ -470,6 +470,7 @@ def run_backtest(
     initial_cash: Decimal = Decimal("100000"),
     risk: dict | None = None,
     cost_model: dict | None = None,
+    benchmarks: list[str] | None = None,
 ) -> dict:
     """Start a backtest of a strategy over a daily-bar window.
 
@@ -495,9 +496,12 @@ def run_backtest(
         cost_model: Optional cost model — ``enabled`` plus
             ``commission_rate`` / ``stamp_tax_rate`` / ``slippage_bps``
             (A-share defaults). Defaults to disabled, so a call that omits it
-            prices the backtest at zero cost. The weight (multi-symbol) track
-            rejects a cost model by design; it applies on the single-symbol
-            track.
+            prices the backtest at zero cost. It applies on both tracks
+            (single-symbol and weight/multi-symbol).
+        benchmarks: Optional benchmark symbols (e.g. ``["000300.SS"]``). When
+            given, the run attaches each benchmark's curve and the relative
+            metrics (excess return / tracking error / information ratio);
+            unavailable benchmarks are reported as missing, never fabricated.
 
     Returns:
         The run (status QUEUED, pinned strategy_version) on success;
@@ -511,6 +515,8 @@ def run_backtest(
         payload["risk"] = risk
     if cost_model is not None:
         payload["cost_model"] = cost_model
+    if benchmarks is not None:
+        payload["benchmarks"] = benchmarks
     success, data = _api_call("POST", f"/api/v1/strategies/{strategy_id}/backtests", json_data=payload)
     if success:
         return {"success": True, "run": data,
