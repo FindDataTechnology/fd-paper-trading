@@ -110,6 +110,9 @@ DEFAULT_GROUP_CONFIG = {
     # the default daily order cap, so the cap constrains per-day churn rather than
     # making a legal rebalance impossible on its own.
     "max_universe_size": 20,
+    # Per-symbol notional cap on a long position, at the current ask. None =
+    # unlimited (no behavior change unless a group sets it). SELLs are not capped.
+    "max_position_value": None,
     # Distinct symbols one user may stream over /ws, counted across *all* of that
     # user's connections. Each subscribed symbol costs one provider read per tick
     # (the production providers read the store), so this is a load multiplier, not

@@ -76,3 +76,42 @@ async def test_unrestricted_group_can_trade_freely(
     for symbol in ("AAPL", "MSFT", "NVDA"):
         r = await place_order(h, aid, symbol=symbol, side="BUY", quantity="1")
         assert r.status_code == 202, f"{symbol}: {r.text}"
+
+
+async def test_position_value_cap_rejects_oversized_buy(
+    app, client, auth_headers, create_account, place_order
+):
+    h = await auth_headers("limits@example.com")
+    aid = (await create_account(h, starting_balance=Decimal("100000"))).json()["id"]
+    await _set_group(app, max_position_value=1)  # any 1-share buy costs more than 1
+
+    r = await place_order(h, aid, symbol="AAPL", side="BUY", quantity="1")
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["code"] == "position_cap_exceeded"
+    # No order row should have been created.
+    orders = (await client.get(f"/api/v1/accounts/{aid}/orders", headers=h)).json()
+    assert orders == []
+
+
+async def test_position_value_cap_allows_buy_within_cap(
+    app, client, auth_headers, create_account, place_order
+):
+    h = await auth_headers("limits@example.com")
+    aid = (await create_account(h, starting_balance=Decimal("100000"))).json()["id"]
+    await _set_group(app, max_position_value=10**12)
+
+    r = await place_order(h, aid, symbol="AAPL", side="BUY", quantity="1")
+    assert r.status_code == 202, r.text
+
+
+async def test_position_value_cap_does_not_block_sells(
+    app, client, auth_headers, create_account, place_order
+):
+    h = await auth_headers("limits@example.com")
+    aid = (await create_account(h, starting_balance=Decimal("100000"))).json()["id"]
+    await _set_group(app, max_position_value=1)
+
+    # No position to sell -> rejected for insufficient_position, NOT the cap.
+    r = await place_order(h, aid, symbol="AAPL", side="SELL", quantity="1")
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["code"] != "position_cap_exceeded"

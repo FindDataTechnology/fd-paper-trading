@@ -202,6 +202,9 @@ class PaperExecutionService:
         self._check_buying_power(
             account, side, order_type, quantity, limit_price, stop_price, quote
         )
+        await self._check_position_cap(
+            session, account, instrument.symbol_id, side, quantity, quote
+        )
 
         instrument_id = instrument.symbol_id  # e.g. "AAPL.SIM"
         order = Order(
@@ -253,6 +256,37 @@ class PaperExecutionService:
 
         await session.flush()
         return order
+
+    async def _check_position_cap(
+        self,
+        session: AsyncSession,
+        account: Account,
+        instrument_id: str,
+        side: str,
+        quantity: Decimal,
+        quote: Quote,
+    ) -> None:
+        """Reject a BUY that would push one position's notional past the group cap.
+
+        ``max_position_value`` is opt-in (None = unlimited), so a group that
+        never sets it is unaffected. Exposure is marked at the ask — the same
+        conservative price ``_check_buying_power`` uses for a buy. SELLs reduce
+        exposure and are never capped.
+        """
+        if side != OrderSide.BUY:
+            return
+        user = await UserRepository(session).get_by_id(account.user_id)
+        cap = group_config(user, "max_position_value")
+        if cap is None:
+            return
+        position = await PositionRepository(session).get(account.id, instrument_id)
+        current_qty = position.quantity if position is not None else Decimal("0")
+        projected = (current_qty + quantity) * quote.ask
+        if projected > Decimal(str(cap)):
+            raise OrderRejected(
+                "position_cap_exceeded",
+                f"Resulting position value {projected:.2f} exceeds the group cap {cap}",
+            )
 
     async def _enforce_group_limits(
         self, session: AsyncSession, account: Account, symbol: str
