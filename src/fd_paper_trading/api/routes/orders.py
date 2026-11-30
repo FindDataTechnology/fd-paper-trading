@@ -14,7 +14,7 @@ from ...persistence.repositories import (
     OrderRepository,
 )
 from ..errors import APIError
-from ..schemas import FillOut, OrderCreate, OrderOut
+from ..schemas import FillOut, OrderCreate, OrderModify, OrderOut
 
 router = APIRouter(tags=["orders"])
 
@@ -104,6 +104,60 @@ async def cancel_order(
     return order
 
 
+@router.patch("/orders/{order_id}", response_model=OrderOut)
+async def modify_order(
+    order_id: uuid.UUID,
+    payload: OrderModify,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    exec_service: PaperExecutionService = Depends(_execution_service),
+) -> OrderOut:
+    """Amend a resting order by cancel-and-replace (atomic; see service).
+
+    The response carries ``replaces_order_id`` = the amended order's id, so the
+    caller can follow the chain. History is intact: the original stays queryable
+    in ``CANCELLED`` state.
+    """
+    order = await OrderRepository(session).get_for_user(order_id, user.id)
+    if order is None:
+        raise APIError("not_found", "Order not found", 404)
+    account = await AccountRepository(session).get_for_user(
+        order.account_id, user.id, for_update=True, eager=False
+    )
+    if account is None:
+        raise APIError("not_found", "Account not found", 404)
+    try:
+        new_order = await exec_service.replace_order(
+            session,
+            account,
+            order,
+            quantity=payload.quantity,
+            limit_price=payload.limit_price,
+            stop_price=payload.stop_price,
+            client_order_id=payload.client_order_id,
+        )
+    except OrderRejected as exc:
+        if exc.code == "rate_limited":
+            status_code = 429
+        elif exc.code == "not_modifiable":
+            status_code = 409
+        else:
+            status_code = 400
+        raise APIError(exc.code, exc.message, status_code) from exc
+    new_id = new_order.id
+    await session.commit()
+    old = await OrderRepository(session).get_for_user(order_id, user.id)
+    refreshed = await OrderRepository(session).get_for_user(new_id, user.id)
+    if old is not None:
+        await _broadcast_order(request, user.id, old)
+    assert refreshed is not None
+    await _broadcast_order(request, user.id, refreshed)
+    out = OrderOut.model_validate(refreshed)
+    out.replaces_order_id = order_id
+    return out
+
+
 @router.get("/orders/{order_id}", response_model=OrderOut)
 async def get_order(
     order_id: uuid.UUID,
@@ -137,3 +191,39 @@ async def list_account_fills(
         raise APIError("invalid_limit", "limit must be between 1 and 1000", 400)
     rows = await FillRepository(session).list_for_account(account_id, user.id)
     return [FillOut.model_validate(f) for f in rows[:limit]]
+
+
+@router.delete("/accounts/{account_id}/orders", response_model=list[OrderOut])
+async def cancel_account_orders(
+    account_id: uuid.UUID,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    exec_service: PaperExecutionService = Depends(_execution_service),
+) -> list[OrderOut]:
+    """Cancel every non-terminal order on the caller's own account (panic button).
+
+    Owner-scoped like the fills listing: another user's account id yields an
+    empty list, not a 403. Idempotent — a second call finds nothing active.
+    """
+    account = await AccountRepository(session).get_for_user(
+        account_id, user.id, for_update=True, eager=False
+    )
+    if account is None:
+        return []
+    active = await OrderRepository(session).list_active_for_account(account_id, user.id)
+    cancelled_ids: list[uuid.UUID] = []
+    for order in active:
+        try:
+            await exec_service.cancel_order(session, order)
+            cancelled_ids.append(order.id)
+        except OrderRejected:
+            continue
+    await session.commit()
+    out: list[OrderOut] = []
+    for oid in cancelled_ids:
+        refreshed = await OrderRepository(session).get_for_user(oid, user.id)
+        if refreshed is not None:
+            await _broadcast_order(request, user.id, refreshed)
+            out.append(OrderOut.model_validate(refreshed))
+    return out

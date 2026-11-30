@@ -45,6 +45,9 @@ class OrderOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     triggered_at: datetime | None = None
+    #: Set only on a PATCH /orders/{id} response: the id of the order this one
+    #: replaced. Response-only (not persisted); absent everywhere else.
+    replaces_order_id: uuid.UUID | None = None
     fills: list[FillOut] = []
 
 
@@ -116,6 +119,26 @@ class OrderCreate(BaseModel):
             # For SELL: stop_price >= limit_price (stop triggers at/below, then limit at/above)
             # We can't validate side here without the side field, but we can do a basic check
             pass
+        return self
+
+
+class OrderModify(BaseModel):
+    """Partial amend of a resting order; unset fields keep the original value."""
+
+    quantity: Decimal | None = Field(default=None, gt=0)
+    limit_price: Decimal | None = Field(default=None, gt=0)
+    stop_price: Decimal | None = Field(default=None, gt=0)
+    client_order_id: str | None = Field(default=None, max_length=80)
+
+    @model_validator(mode="after")
+    def _requires_a_change(self) -> "OrderModify":
+        if all(
+            v is None
+            for v in (self.quantity, self.limit_price, self.stop_price)
+        ):
+            raise ValueError(
+                "supply at least one of quantity, limit_price, stop_price to modify"
+            )
         return self
 
 

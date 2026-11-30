@@ -477,6 +477,45 @@ class PaperExecutionService:
         await session.flush()
         return order
 
+    async def replace_order(
+        self,
+        session: AsyncSession,
+        account: Account,
+        order: Order,
+        *,
+        quantity: Decimal | None = None,
+        limit_price: Decimal | None = None,
+        stop_price: Decimal | None = None,
+        client_order_id: str | None = None,
+    ) -> Order:
+        """Amend a resting order by cancelling it and placing a replacement.
+
+        SIM v1 has no native amend, so "modify" is cancel + re-place on the same
+        account/symbol/side/order_type carrying the new parameters. Both steps
+        share the caller's transaction: a rejected replacement rolls the cancel
+        back too, so the book never ends up with neither order. Only fully
+        resting (``OPEN``) orders are amendable — partial-fill size arithmetic
+        is deliberately out of scope.
+        """
+        if order.status != OrderStatus.OPEN:
+            raise OrderRejected(
+                "not_modifiable",
+                f"Only OPEN (resting, unfilled) orders can be modified; status is {order.status}",
+            )
+        await self.cancel_order(session, order)
+        return await self.place_order(
+            session,
+            account,
+            order.symbol,
+            order.side,
+            order.order_type,
+            quantity if quantity is not None else order.quantity,
+            limit_price=limit_price if limit_price is not None else order.limit_price,
+            client_order_id=client_order_id,
+            strategy_run_id=order.strategy_run_id,
+            stop_price=stop_price if stop_price is not None else order.stop_price,
+        )
+
     async def _apply_fill(
         self,
         session: AsyncSession,

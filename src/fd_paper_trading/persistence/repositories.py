@@ -224,6 +224,27 @@ class OrderRepository:
         )
         return len(res.all())
 
+    async def list_active_for_account(
+        self, account_id: uuid.UUID, user_id: uuid.UUID
+    ) -> list[Order]:
+        """Non-terminal orders of an account the caller owns, oldest first.
+
+        Ownership is joined in SQL (``Order.user_id``), so another user's
+        account id yields an empty list rather than a 403 — the same
+        non-confirmation stance as the fills listing.
+        """
+        res = await self.session.execute(
+            select(Order)
+            .where(
+                Order.account_id == account_id,
+                Order.user_id == user_id,
+                Order.status.in_(ACTIVE_ORDER_STATUSES),
+            )
+            .options(selectinload(Order.fills))
+            .order_by(Order.created_at.asc())
+        )
+        return list(res.scalars().all())
+
     async def list_active_for_run(self, run_id: uuid.UUID) -> list[Order]:
         """Non-terminal orders of a run, oldest first (stop cancels LIMITs)."""
         res = await self.session.execute(
