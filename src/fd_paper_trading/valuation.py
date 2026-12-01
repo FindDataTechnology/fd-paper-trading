@@ -46,3 +46,30 @@ async def marked_equity(
             mark = position.avg_price  # fallback: book value
         total += position.quantity * mark
     return total
+
+
+async def marked_equity_by_currency(
+    session: AsyncSession,
+    account: Account,
+    provider: MarketDataProvider | None,
+) -> dict[str, Decimal]:
+    """Holdings valued per quote currency, with no implied FX conversion.
+
+    Cash goes into the account's own currency bucket; each position into its
+    snapshotted ``quote_currency`` (falling back to the account currency for
+    rows that predate multi-asset support). The caller must not sum these into
+    one cross-currency total.
+    """
+    buckets: dict[str, Decimal] = {account.currency: account.cash_balance}
+    positions = await PositionRepository(session).list_for_account(
+        account.id, account.user_id
+    )
+    for position in positions:
+        if position.quantity == 0:
+            continue
+        mark = await latest_close(provider, position.symbol)
+        if mark is None:
+            mark = position.avg_price
+        currency = position.quote_currency or account.currency
+        buckets[currency] = buckets.get(currency, Decimal("0")) + position.quantity * mark
+    return buckets

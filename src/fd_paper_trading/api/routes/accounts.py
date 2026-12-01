@@ -48,7 +48,7 @@ async def create_account(
     session: AsyncSession = Depends(get_session),
 ) -> Account:
     account = await AccountService(session, settings=request.app.state.settings).create(
-        user.id, payload.name, payload.starting_balance
+        user.id, payload.name, payload.starting_balance, payload.asset_classes
     )
     await session.commit()
     return account

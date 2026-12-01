@@ -33,6 +33,9 @@ class OrderOut(BaseModel):
     strategy_run_id: uuid.UUID | None = None
     instrument_id: str
     symbol: str
+    asset_class: str | None = None
+    quote_currency: str | None = None
+    settlement_rule: str | None = None
     side: str
     order_type: str
     quantity: Decimal
@@ -57,6 +60,9 @@ class PositionOut(BaseModel):
     id: uuid.UUID
     instrument_id: str
     symbol: str
+    asset_class: str | None = None
+    quote_currency: str | None = None
+    settlement_rule: str | None = None
     quantity: Decimal
     avg_price: Decimal
     realized_pnl: Decimal
@@ -68,6 +74,8 @@ class InstrumentSearchResultOut(BaseModel):
     symbol: str
     name: str
     venue: str
+    asset_class: str = ""
+    quote_currency: str = ""
 
 
 class BarOut(BaseModel):

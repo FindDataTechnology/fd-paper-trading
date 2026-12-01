@@ -183,7 +183,8 @@
       "level": "commercial",
       "tools": [
         "search_instruments",
-        "get_bars"
+        "get_bars",
+        "get_instrument_reference"
       ],
       "data_sources": [
         "fd-open-data 本体（概念族可配：默认 nav.unit/fund/daily，为目录中真实有数据的一族；CRYPTO_*/IDX_* 概念活但零观测；股票 price.* 全族按 2026-10-07 政策保持弃用）"

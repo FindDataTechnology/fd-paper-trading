@@ -61,6 +61,10 @@ export interface OrderOut {
   strategy_run_id: string | null;
   instrument_id: string;
   symbol: string;
+  /** 多资产快照：下单时的资产类别 / 计价币 / 交收规则。 */
+  asset_class: string | null;
+  quote_currency: string | null;
+  settlement_rule: string | null;
   side: string;
   order_type: string;
   quantity: string;
@@ -84,6 +88,9 @@ export interface PositionOut {
   id: string;
   instrument_id: string;
   symbol: string;
+  asset_class: string | null;
+  quote_currency: string | null;
+  settlement_rule: string | null;
   quantity: string;
   avg_price: string;
   realized_pnl: string;
@@ -121,6 +128,8 @@ export interface InstrumentSearchResult {
   symbol: string;
   name: string;
   venue: string;
+  asset_class: string;
+  quote_currency: string;
 }
 
 export interface Bar {

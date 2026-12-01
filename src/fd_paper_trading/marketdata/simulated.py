@@ -10,7 +10,9 @@ from decimal import Decimal
 from functools import lru_cache
 
 from .provider import (
+    AssetClass,
     Bar,
+    TradingCalendar,
     DEFAULT_BAR_LIMIT,
     Instrument,
     MarketDataProvider,
@@ -102,6 +104,10 @@ class SimulatedMarketDataProvider(MarketDataProvider):
             symbol=symbol.upper(),
             symbol_id=f"{symbol.upper()}.{SIM_VENUE}",
             venue=SIM_VENUE,
+            asset_class=AssetClass.US_EQUITY,
+            # The SIM venue is a test venue, not an exchange: continuous, so
+            # local dev and tests are not coupled to Wall Street's clock.
+            trading_calendar=TradingCalendar.CONTINUOUS,
             name=name,
         )
 
@@ -117,7 +123,10 @@ class SimulatedMarketDataProvider(MarketDataProvider):
         if not needle:
             return []
         return [
-            InstrumentSearchResult(symbol=sym, name=name, venue=SIM_VENUE)
+            InstrumentSearchResult(
+                symbol=sym, name=name, venue=SIM_VENUE,
+                asset_class="us_equity", quote_currency="USD",
+            )
             for sym, name in _INSTRUMENT_UNIVERSE
             if needle in sym.lower() or needle in name.lower()
         ]

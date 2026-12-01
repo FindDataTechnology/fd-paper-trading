@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     # MARKET_DATA_PROVIDER below. An unregistered id is a startup error, never a
     # silent fallback (add-price-supply-and-caliber task 3.1).
     market_data_source_id: str = ""
+    #: Per-asset-class source map (JSON), e.g.
+    #: ``{"cn_equity": "astock_daily", "us_equity": "us_polygon_daily"}``.
+    #: When set, one deployment serves several real classes through a composite
+    #: provider; unset keeps the single-source behaviour.
+    market_data_source_ids: str = ""
+    #: Deployed fd-open-data-mcp service (streamable HTTP). When set, the paper
+    #: service reads market data from that service instead of a local DB copy.
+    fd_open_data_mcp_url: str = ""
+    fd_open_data_mcp_token: str = ""
     # 旧选择器 MARKET_DATA_PROVIDER 已在 task 6.4 删除：它的映射层一个版本的生命期
     # 到期，且生产只剩 MARKET_DATA_SOURCE_ID。若仍设旧变量，启动期直接失败（见
     # legacy_env_guard）——弃用窗口不该永久存在，也不该悄悄继续生效。

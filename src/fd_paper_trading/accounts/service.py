@@ -14,7 +14,7 @@ from ..config import Settings, get_settings
 from ..marketdata import MarketDataProvider
 from ..persistence.models import Account, BalanceTransaction, OrderStatus
 from ..persistence.repositories import AccountRepository, PositionLotRepository
-from ..valuation import marked_equity
+from ..valuation import marked_equity_by_currency
 
 
 class AccountService:
@@ -36,6 +36,7 @@ class AccountService:
         user_id: uuid.UUID,
         name: str,
         starting_balance: Decimal | None,
+        asset_classes: list[str] | None = None,
     ) -> Account:
         settings = self.settings
         balance = (
@@ -47,6 +48,7 @@ class AccountService:
             name=name,
             venue=venue,
             currency=settings.account_currency,
+            asset_classes=asset_classes,
             starting_balance=balance,
             cash_balance=balance,
         )
@@ -82,7 +84,11 @@ class AccountService:
     async def summary(self, account: Account) -> dict:
         open_orders = await self.repo.count_open_orders(account.id)
         open_positions = sum(1 for p in account.positions if p.quantity != 0)
-        equity = await marked_equity(self.session, account, self.provider)
+        equity_by_currency = await marked_equity_by_currency(
+            self.session, account, self.provider
+        )
+        multi_currency = len(equity_by_currency) > 1
+        equity = equity_by_currency.get(account.currency, account.cash_balance)
         return {
             "id": account.id,
             "name": account.name,
@@ -90,6 +96,8 @@ class AccountService:
             "currency": account.currency,
             "cash_balance": account.cash_balance,
             "equity": equity,
+            "equity_by_currency": equity_by_currency,
+            "multi_currency": multi_currency,
             "open_positions": open_positions,
             "open_orders": open_orders,
             "created_at": account.created_at,

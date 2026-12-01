@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class AccountCreate(BaseModel):
     name: str = Field(default="default", min_length=1, max_length=120)
     starting_balance: Decimal | None = Field(default=None, ge=0)
+    #: None = all supported classes (backwards compatible default).
+    asset_classes: list[str] | None = None
 
 
 class AccountDeposit(BaseModel):
@@ -28,6 +30,7 @@ class AccountOut(BaseModel):
     name: str
     venue: str
     currency: str
+    asset_classes: list[str] | None = None
     starting_balance: Decimal
     cash_balance: Decimal
     created_at: datetime
@@ -42,6 +45,10 @@ class AccountSummary(BaseModel):
     # cash + unrealized PnL. Until the market-data layer marks positions to
     # market, equity equals cash balance.
     equity: Decimal
+    #: Holdings valued in each quote currency. No FX conversion is applied;
+    #: `equity` is the account-currency slice only when `multi_currency` is true.
+    equity_by_currency: dict[str, Decimal] = {}
+    multi_currency: bool = False
     open_positions: int
     open_orders: int
     created_at: datetime

@@ -20,6 +20,12 @@ from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..marketdata import MarketDataProvider, Quote
+from ..marketdata.provider import (
+    AssetClass,
+    Instrument,
+    SettlementRule,
+    TradingCalendar,
+)
 from ..persistence.models import (
     Account,
     BalanceTransaction,
@@ -167,6 +173,10 @@ class PaperExecutionService:
         if instrument is None:
             raise OrderRejected("unknown_instrument", f"No instrument for symbol '{symbol}'")
 
+        self._assert_asset_class_allowed(account, instrument)
+        quantity = self._quantize_quantity(instrument, quantity)
+        self._assert_session_open(instrument, order_type)
+
         quote = await self.provider.get_quote(symbol)
         if quote is None:
             raise OrderRejected("no_quote", f"No live quote for '{symbol}'")
@@ -214,6 +224,9 @@ class PaperExecutionService:
             strategy_run_id=strategy_run_id,
             instrument_id=instrument_id,
             symbol=symbol,
+            asset_class=instrument.asset_class.value,
+            quote_currency=instrument.quote_currency,
+            settlement_rule=instrument.settlement_rule.value,
             side=side,
             order_type=order_type,
             quantity=quantity,
@@ -232,7 +245,7 @@ class PaperExecutionService:
             for price, qty in result.fills:
                 await self._apply_fill(
                     session, account, order, instrument_id, symbol, side, qty, price,
-                    trade_date=trade_date,
+                    trade_date=trade_date, instrument=instrument,
                 )
             order.filled_quantity = result.filled_quantity
             order.avg_fill_price = result.avg_fill_price
@@ -407,6 +420,58 @@ class PaperExecutionService:
                 f"(max {self.max_quote_age_seconds / 86400:.1f}); refusing to trade",
             )
 
+    def _assert_asset_class_allowed(self, account: Account, instrument: Instrument) -> None:
+        declared = account.asset_classes
+        if declared and instrument.asset_class.value not in declared:
+            raise OrderRejected(
+                "asset_class_not_allowed",
+                f"Account does not trade {instrument.asset_class.value} "
+                f"(declared: {', '.join(declared)})",
+            )
+
+    def _quantize_quantity(self, instrument: Instrument, quantity: Decimal) -> Decimal:
+        """Reject a quantity that is not a positive multiple of the size increment."""
+        if quantity <= 0:
+            raise OrderRejected("invalid_quantity", "quantity must be positive")
+        inc = instrument.size_increment
+        if inc > 0 and quantity % inc != 0:
+            raise OrderRejected(
+                "invalid_quantity",
+                f"quantity must be a multiple of {inc} for {instrument.symbol_id}",
+            )
+        return quantity
+
+    def _assert_session_open(self, instrument: Instrument, order_type: str) -> None:
+        """Market orders for session-bound instruments are refused when closed.
+
+        Resting limit/stop orders are accepted; they are evaluated when the
+        next quote arrives (the source's coverage decides whether one does).
+        """
+        if instrument.trading_calendar is not TradingCalendar.EXCHANGE_SESSIONS:
+            return
+        if order_type != OrderType.MARKET:
+            return
+        from ..marketdata.sessions import is_market_open
+
+        if not is_market_open(instrument):
+            raise OrderRejected(
+                "market_closed",
+                f"{instrument.symbol_id} is outside its trading session",
+            )
+
+    @staticmethod
+    def _quantize_price(instrument: Instrument, price: Decimal) -> Decimal:
+        tick = instrument.price_tick
+        if tick <= 0:
+            return price
+        q = (price / tick).to_integral_value(rounding="ROUND_HALF_UP") * tick
+        if q <= 0:
+            raise OrderRejected(
+                "invalid_price",
+                f"Fill price quantizes to zero at tick {tick} for {instrument.symbol_id}",
+            )
+        return q
+
     async def evaluate_open_stops(
         self,
         session: AsyncSession,
@@ -486,10 +551,12 @@ class PaperExecutionService:
                         account, order.side, order.order_type, order.quantity,
                         order.limit_price, order.stop_price, quote,
                     )
+                    instrument = self.provider.get_instrument(order.symbol)
                     for price, qty in result.fills:
                         await self._apply_fill(
                             session, account, order, order.instrument_id,
                             order.symbol, order.side, qty, price,
+                            instrument=instrument,
                         )
                 except OrderRejected as exc:
                     # The trigger is real but unfillable: record why, keep the
@@ -577,6 +644,7 @@ class PaperExecutionService:
         qty: Decimal,
         price: Decimal,
         trade_date=None,
+        instrument: Instrument | None = None,
     ) -> None:
         position = await PositionRepository(session).get(account.id, instrument_id)
         lots = await PositionLotRepository(session).list_for(account.id, instrument_id)
@@ -591,6 +659,8 @@ class PaperExecutionService:
         # Fees and the effective (slippage-adjusted) price (change
         # paper-fees-and-t1-settlement). The fill price the engine produced is the
         # reference; the cost model turns it into what actually changes cash.
+        if instrument is not None:
+            price = self._quantize_price(instrument, price)
         fill_cost = apply_costs(
             side=side, quantity=qty, price=price, model=self.cost_model
         )
@@ -603,6 +673,11 @@ class PaperExecutionService:
         # the bound. A position with no lots at all predates lots and is fully
         # sellable (design D5) — freezing every existing account would be the
         # migration cost paid by the user.
+        settlement = (
+            instrument.settlement_rule
+            if instrument is not None
+            else (SettlementRule(order.settlement_rule) if order.settlement_rule else SettlementRule.T1)
+        )
         if side == OrderSide.SELL:
             held = position.quantity if position is not None else Decimal("0")
             sellable = available(lots, trade_day) if lots else held
@@ -617,6 +692,9 @@ class PaperExecutionService:
                 account_id=account.id,
                 instrument_id=instrument_id,
                 symbol=symbol,
+                asset_class=(instrument.asset_class.value if instrument else order.asset_class),
+                quote_currency=(instrument.quote_currency if instrument else order.quote_currency),
+                settlement_rule=settlement.value,
                 quantity=Decimal("0"),
                 avg_price=Decimal("0"),
                 realized_pnl=Decimal("0"),
@@ -660,6 +738,7 @@ class PaperExecutionService:
                 opened_on=trade_day,
                 quantity=qty,
                 unit_cost=effective_price + per_share_fee,
+                settlement_rule=settlement.value,
             ))
 
         # The averaged position still drives the positions view; only its realized
@@ -674,6 +753,9 @@ class PaperExecutionService:
                 account_id=account.id,
                 instrument_id=instrument_id,
                 side=side,
+                asset_class=(instrument.asset_class.value if instrument else order.asset_class),
+                quote_currency=(instrument.quote_currency if instrument else order.quote_currency),
+                settlement_rule=settlement.value,
                 quantity=qty,
                 price=effective_price,
                 # 这一笔自己实现的那部分（买入为 0）。落到成交行上，"今日已实现"
@@ -700,7 +782,10 @@ class PaperExecutionService:
         from .lots import LotLike
 
         return LotLike(
-            remaining=lot.remaining, unit_cost=lot.unit_cost, opened_on=lot.opened_on
+            remaining=lot.remaining,
+            unit_cost=lot.unit_cost,
+            opened_on=lot.opened_on,
+            settlement_rule=lot.settlement_rule or "T+1",
         )
 
     @staticmethod

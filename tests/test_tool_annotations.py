@@ -61,6 +61,7 @@ OPEN_WORLD = {
     "list_positions",
     "search_instruments",
     "get_bars",
+    "get_instrument_reference",
     "list_strategies",
     "get_strategy",
     "run_backtest",

@@ -44,7 +44,15 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
-from .provider import Bar, Instrument, InstrumentSearchResult, MarketDataProvider, Quote
+from .provider import (
+    AssetClass,
+    Bar,
+    Instrument,
+    InstrumentSearchResult,
+    MarketDataProvider,
+    Quote,
+    SettlementRule,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -926,8 +934,10 @@ class AstockMarketDataProvider(MarketDataProvider):
             symbol=code,
             symbol_id=f"{code}.{venue}",
             venue=venue,
+            asset_class=AssetClass.CN_EQUITY,
             name=code,
-            asset_class="equity",
+            quote_currency="CNY",
+            settlement_rule=SettlementRule.T1,
             price_tick=Decimal("0.01"),
             size_increment=Decimal("1"),
         )
@@ -957,6 +967,8 @@ class AstockMarketDataProvider(MarketDataProvider):
                 symbol=r["code"],
                 name=r.get("name") or r["code"],
                 venue=venue_for_code(r["code"]),
+                asset_class="cn_equity",
+                quote_currency="CNY",
             ))
         return out
 

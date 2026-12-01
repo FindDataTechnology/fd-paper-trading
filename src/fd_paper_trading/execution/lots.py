@@ -43,12 +43,24 @@ class LotLike:
     remaining: Decimal
     unit_cost: Decimal
     opened_on: date
+    #: Settlement rule this lot was opened under. Default T+1 keeps every
+    #: pre-multi-asset caller (and the legacy no-lot path) on the old rule.
+    settlement_rule: str = "T+1"
 
 
 def available(lots: Sequence[LotLike], as_of: date) -> Decimal:
-    """Shares sellable on ``as_of``: everything opened strictly before today."""
+    """Units sellable on ``as_of``.
+
+    ``T+0`` lots are sellable on their open day; ``T+1`` lots only from the
+    next trading day. The rule travels on the lot (not on a global constant),
+    so CN/US equity and crypto can coexist in one account.
+    """
     return sum(
-        (lot.remaining for lot in lots if lot.opened_on < as_of),
+        (
+            lot.remaining
+            for lot in lots
+            if lot.settlement_rule == "T+0" or lot.opened_on < as_of
+        ),
         Decimal(0),
     )
 
@@ -102,6 +114,7 @@ def new_lot(
     opened_on: date,
     quantity: Decimal,
     unit_cost: Decimal,
+    settlement_rule: str = "T+1",
 ) -> PositionLot:
     """A freshly-bought lot, fully remaining."""
     return PositionLot(
@@ -112,4 +125,5 @@ def new_lot(
         quantity=quantity,
         remaining=quantity,
         unit_cost=unit_cost,
+        settlement_rule=settlement_rule,
     )

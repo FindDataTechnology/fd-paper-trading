@@ -47,6 +47,11 @@ FORBIDDEN = (
     "quantconnect",
 )
 
+#: The one optional install path allowed to carry a trading framework
+#: (`nautilus_trader`, live-execution 规格). It must never reach the base
+#: install or the pricing path.
+LIVE_EXTRA = "live"
+
 #: 规格点名的四条路径：市场数据、成交计算、回测器、策略沙箱。
 #: 沙箱的实际模块名是 `sandbox_worker`（规格说的是概念组件，不是 import 路径——
 #: 第一版我按字面猜 `strategy.sandbox`，直接 ModuleNotFoundError）。
@@ -76,18 +81,71 @@ def test_pricing_path_imports_no_trading_framework() -> None:
     )
 
 
+def _declared_names(specs) -> set[str]:
+    return {spec.split(">")[0].split("<")[0].split("=")[0].split("[")[0].strip().lower()
+            for spec in specs}
+
+
+def _forbidden_in_base(data: dict) -> list[str]:
+    project = data.get("project") or {}
+    return sorted(_declared_names(project.get("dependencies") or []) & set(FORBIDDEN))
+
+
+def _forbidden_outside_live_extra(data: dict) -> list[str]:
+    """Forbidden frameworks declared in any extra other than `live`."""
+    project = data.get("project") or {}
+    hit: set[str] = set()
+    for group, specs in (project.get("optional-dependencies") or {}).items():
+        if group == LIVE_EXTRA:
+            continue
+        hit |= _declared_names(specs or []) & set(FORBIDDEN)
+    return sorted(hit)
+
+
+def _forbidden_in_live_extra(data: dict) -> list[str]:
+    """Forbidden frameworks in the live extra that are NOT the one allowed there.
+
+    The live runtime is the sole permitted home for `nautilus_trader`; every
+    other forbidden framework (ccxt, backtrader, ib_insync, ...) stays banned.
+    """
+    project = data.get("project") or {}
+    extra = (project.get("optional-dependencies") or {}).get(LIVE_EXTRA) or []
+    return sorted((_declared_names(extra) & set(FORBIDDEN)) - {"nautilus_trader"})
+
+
 def test_declared_dependencies_omit_trading_frameworks() -> None:
     data = tomllib.loads((REPO / "pyproject.toml").read_text())
-    project = data.get("project") or {}
-    declared: list[str] = list(project.get("dependencies") or [])
-    for group in (project.get("optional-dependencies") or {}).values():
-        declared.extend(group or [])
-    names = {spec.split(">")[0].split("<")[0].split("=")[0].split("[")[0].strip().lower()
-             for spec in declared}
-    hit = sorted(n for n in names if n in FORBIDDEN)
+    hit = _forbidden_in_base(data)
     assert not hit, (
-        f"pyproject 声明了第三方交易框架 {hit}——规格要求 clean install 不得把它拉进依赖图。"
+        f"pyproject 的基础依赖声明了第三方交易框架 {hit}——规格要求 clean install 不得把它拉进依赖图；"
+        "交易框架只允许出现在 `live` extra（live-execution 规格）。"
     )
+    hit = _forbidden_outside_live_extra(data)
+    assert not hit, (
+        f"pyproject 的某个非 `live` extra 声明了第三方交易框架 {hit}——唯一允许的位置是 `live` extra。"
+    )
+    hit = _forbidden_in_live_extra(data)
+    assert not hit, (
+        f"`live` extra 声明了不被允许的第三方交易框架 {hit}——该 extra 只允许 nautilus_trader。"
+    )
+
+
+def test_the_dependency_guard_can_go_red() -> None:
+    """守卫要能红：基础依赖里塞一个被禁框架，依赖面判据必须点名它。"""
+    data = {"project": {"dependencies": ["backtrader>=1.9", "fastapi"]}}
+    assert _forbidden_in_base(data) == ["backtrader"]
+
+
+def test_a_framework_outside_the_live_extra_is_rejected() -> None:
+    data = {"project": {"optional-dependencies": {"dev": ["ccxt>=4"]}}}
+    assert _forbidden_outside_live_extra(data) == ["ccxt"]
+
+
+def test_live_extra_allows_only_nautilus() -> None:
+    ok = {"project": {"optional-dependencies": {LIVE_EXTRA: ["nautilus_trader==1.231.0"]}}}
+    assert _forbidden_in_live_extra(ok) == []
+    bad = {"project": {"optional-dependencies": {LIVE_EXTRA: ["nautilus_trader", "ccxt"]}}}
+    assert _forbidden_in_live_extra(bad) == ["ccxt"]
 
 
 def test_the_guard_can_go_red(monkeypatch) -> None:

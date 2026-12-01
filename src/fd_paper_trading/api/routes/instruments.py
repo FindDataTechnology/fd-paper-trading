@@ -69,12 +69,18 @@ async def capabilities(
 async def search_instruments(
     request: Request,
     q: str = Query(default=""),
+    asset_class: str | None = Query(default=None),
     user: User = Depends(get_current_user),
 ) -> list[InstrumentSearchResultOut]:
     """Search the instrument universe by symbol or name (case-insensitive)."""
     results = await _provider(request).search_instruments(q)
+    if asset_class:
+        results = [r for r in results if r.asset_class == asset_class]
     return [
-        InstrumentSearchResultOut(symbol=r.symbol, name=r.name, venue=r.venue)
+        InstrumentSearchResultOut(
+            symbol=r.symbol, name=r.name, venue=r.venue,
+            asset_class=r.asset_class, quote_currency=r.quote_currency,
+        )
         for r in results
     ]
 
@@ -114,6 +120,10 @@ async def get_bars(
         # Any provider that still raises on an unserved timeframe must not turn
         # a client mistake into a 500.
         raise APIError("invalid_timeframe", str(exc), 400) from exc
+    instrument = provider.get_instrument(symbol)
+    if instrument is not None:
+        response.headers["X-Instrument-Asset-Class"] = instrument.asset_class.value
+        response.headers["X-Instrument-Quote-Currency"] = instrument.quote_currency
     _attach_series_ref(response, provider, symbol, bars)
     return [
         BarOut(
@@ -126,3 +136,23 @@ async def get_bars(
         )
         for b in bars
     ]
+
+
+@router.get("/instruments/{symbol}/reference")
+async def instrument_reference(
+    request: Request,
+    symbol: str,
+    user: User = Depends(get_current_user),
+) -> dict:
+    """Instrument reference detail with relationships, from the reference plane."""
+    provider = getattr(request.app.state, "reference_provider", None)
+    if provider is None:
+        raise APIError(
+            "reference_unavailable",
+            "No reference provider is configured for this deployment",
+            503,
+        )
+    detail = await provider.detail(symbol)
+    if detail is None:
+        raise APIError("not_found", f"No reference for symbol '{symbol}'", 404)
+    return detail

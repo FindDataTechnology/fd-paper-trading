@@ -25,7 +25,16 @@ from fd_open_data_mcp.fetch.dispatch import read_range
 from fd_open_data_mcp.fetch.gapfill import fingerprint as _fingerprint
 from fd_open_data_mcp.models import Concept, Entity
 
-from .provider import Bar, InstrumentSearchResult, MarketDataProvider, Quote
+from .provider import (
+    AssetClass,
+    Bar,
+    Instrument,
+    InstrumentSearchResult,
+    MarketDataProvider,
+    Quote,
+    SettlementRule,
+    TradingCalendar,
+)
 from .simulated import SIM_VENUE, SimulatedMarketDataProvider
 
 logger = logging.getLogger(__name__)
@@ -184,7 +193,7 @@ class FdOpenDataMarketDataProvider(MarketDataProvider):
                     "fill_failed": False,
                     "fingerprint": "",
                 }
-            entity_id = self._resolve_entity_id(session, symbol)
+            entity_id = self._resolve_entity_id(session, self._entity_code(symbol))
             if entity_id is None:
                 # An unknown symbol has no series at all: everything is missing.
                 return {
@@ -332,7 +341,37 @@ class FdOpenDataMarketDataProvider(MarketDataProvider):
             ts_event=_date_to_ts(_normalize_date(bar_date)),
         )
 
+    def _entity_code(self, symbol: str) -> str:
+        """Canonical entity code for the configured entity type.
+
+        Crypto sources are addressed by pair (``BTC-USD``) while the canonical
+        entity code is the coin (``BTC``); strip the quote suffix so the same
+        entity resolves.
+        """
+        code = (symbol or "").strip().upper()
+        if self._entity_type == "crypto":
+            for suffix in ("-USD", "-USDT", "/USD", "/USDT"):
+                if code.endswith(suffix):
+                    return code[: -len(suffix)]
+        return code
+
     def get_instrument(self, symbol: str):
+        if self._entity_type == "crypto":
+            code = self._entity_code(symbol)
+            if not code or not code.isalpha():
+                return None
+            return Instrument(
+                symbol=code,
+                symbol_id=f"{code}.CRYPTO",
+                venue="CRYPTO",
+                asset_class=AssetClass.CRYPTO_SPOT,
+                name=code,
+                quote_currency="USD",
+                trading_calendar=TradingCalendar.CONTINUOUS,
+                settlement_rule=SettlementRule.T0,
+                price_tick=Decimal("0.01"),
+                size_increment=Decimal("0.0001"),
+            )
         # Same SIM equity universe as the simulated/Polygon providers.
         return self._sim.get_instrument(symbol)
 
@@ -372,7 +411,7 @@ class FdOpenDataMarketDataProvider(MarketDataProvider):
                     self._concept_code, self._entity_type, self._frequency,
                 )
                 return []
-            entity_id = self._resolve_entity_id(session, symbol)
+            entity_id = self._resolve_entity_id(session, self._entity_code(symbol))
             if entity_id is None:
                 return []
             result = read_range(

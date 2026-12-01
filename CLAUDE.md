@@ -17,13 +17,13 @@ A trading system with two cooperating subsystems, both built on **Nautilus Trade
 1. **AI quant system** — model training/inference and signal generation (feature pipelines, alpha research, forecasts). Produces trading signals.
 2. **Paper trading** — Nautilus `Strategy`(s) that consume those signals against a sandbox/testnet via a live `TradingNode`, with no real capital at risk.
 
-Intended data flow: **AI signals → Nautilus Strategy → TradingNode (paper/sandbox)**.
+Intended data flow: **AI signals → strategy → paper fill calculator (default) or Nautilus `LiveNode` (opt-in `[live]` extra)**.
 
 ## Technology baseline
 
-- Python 3.12+, managed with **uv** (Nautilus itself uses uv). `nautilus_trader` is a dependency in `pyproject.toml`.
+- Python 3.12+, managed with **uv**. Paper trading runs on the service's own pure-Python fill calculator; `nautilus_trader` is **not** a base dependency.
 - Tests: **pytest**.
-- The prebuilt `nautilus_trader` wheel covers macOS — only build from source (Rust/Cython) if a needed adapter or version lacks a wheel.
+- Live execution (real-venue connectivity) lives only in the optional `[live]` extra (`nautilus_trader==1.231.0`) and only under `src/fd_paper_trading/live/`. Install with `uv sync --extra live`. The pricing path — market data, the fill calculator, the backtester, the strategy sandbox — must never import it; `tests/unit/test_no_third_party_trading_framework.py` enforces that.
 
 Once bootstrapped, standard commands:
 ```bash
@@ -40,8 +40,9 @@ Nautilus is an **event-driven** engine. These pieces (spread across `live/`, `ba
 - **Strategy** (`nautilus_trader.trading.strategy.Strategy`): the unit of trading logic. Subclass it, accept a `StrategyConfig` in `__init__` (call `super().__init__(config)`), and override lifecycle handlers: `on_start`, `on_bar`, `on_event`, `on_stop`, `on_reset`. State lives on `self`; config is read via `self.config`.
 - **StrategyConfig** (`nautilus_trader.config.StrategyConfig`): typed (Pydantic-style) config. Parameterize instrument, bar type, sizes, periods here — never hardcode in the strategy body.
 - **BacktestEngine / BacktestNode**: historical replay. Add venues, data, instruments, then `add_strategy(...)` and `run()`.
-- **TradingNode** (`nautilus_trader.live.node.TradingNode`): the live/paper runtime. Register per-venue data + execution client factories (`add_data_client_factory`, `add_exec_client_factory`), then `build()` + `run()`. **Paper trading is a TradingNode pointed at a sandbox/testnet** (e.g. Binance testnet, AX sandbox) — not a separate engine.
-- **Adapters** (`nautilus_trader.adapters.*`): per-venue data + execution clients (Binance, BitMEX, …). Each brings `*DataClientFactory` / `*ExecClientFactory` and its own config.
+- **LiveNode** (`from nautilus_trader.live import LiveNode`): the live/paper-on-real-venue runtime. Build with the builder, e.g. `LiveNode.builder("NODE-001", TraderId("TRADER-001"), Environment.LIVE).add_data_client(...).add_exec_client(...).build()`. Paper-on-real-venue registers a real data client plus `add_simulated_exec_client(...)`; real venues register a real exec client. The legacy `TradingNode` / `SandboxLiveExecClientFactory` model is retired in 1.231.0.
+- **Isolation**: this API is used only by `fd_paper_trading/live/`. The paper service's own strategies do not subclass Nautilus `Strategy`; they use the `on_bar(ctx)` contract under `strategy/`.
+- **Adapters** (`nautilus_trader.adapters.*`): per-venue data + execution clients (Binance, OKX, Bybit, Interactive Brokers, …). Each brings `*DataClientFactory` / `*ExecClientFactory` and its own config; credentials come from per-account secrets, never a service-wide key.
 - **Model identifiers**: `InstrumentId` like `"ETHUSDT-PERP.BINANCE"`; `BarType` like `"ETHUSDT-PERP.BINANCE-15-MINUTE[LAST]-EXTERNAL"`. Parse with `InstrumentId.from_str` / `BarType.from_str`.
 - **Cache**: instruments must be loaded into the cache before subscribing; fetch via `self.cache.instrument(id)`. If it returns `None`, the instrument hasn't loaded — `stop()` rather than trade blind.
 - **Indicators**: register with `self.register_indicator_for_bars(bar_type, indicator)` so the engine updates them; read values in `on_bar`.

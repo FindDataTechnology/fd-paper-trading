@@ -153,6 +153,12 @@ def resolve_selection(settings: Any) -> Selection:
         )
 
     source_id = (getattr(settings, "market_data_source_id", "") or "").strip()
+    return resolve_selection_for(settings, source_id)
+
+
+def resolve_selection_for(settings: Any, source_id: str) -> Selection:
+    """Resolve one explicit source id (used by the per-class source map)."""
+    source_id = (source_id or "").strip()
     if not source_id:
         return Selection(provider=PROVIDER_SIMULATED)
 

@@ -118,6 +118,9 @@ TOOL_ANNOTATIONS: dict[str, dict[str, Any]] = {
     # time; bars come from a live provider.
     "search_instruments": dict(READ_ONLY_OPEN),
     "get_bars": dict(READ_ONLY_OPEN),
+    # Reference detail is external reference data plus graph facts; both are
+    # mutable and open-world, same as the other market reads.
+    "get_instrument_reference": dict(READ_ONLY_OPEN),
     # ---- strategy ----
     "list_strategy_templates": dict(READ_ONLY_CLOSED),
     # Open like list_strategies: same mutable strategy set.

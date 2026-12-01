@@ -311,18 +311,23 @@ def list_positions(account_id: str) -> list[dict]:
 
 
 @mcp.tool(annotations=annotations_for("search_instruments"))
-def search_instruments(query: str) -> list[dict]:
+def search_instruments(query: str, asset_class: str | None = None) -> list[dict]:
     """Search the tradable instrument universe by symbol or company name.
 
     Args:
         query: Case-insensitive symbol or name fragment (e.g. "apple", "AAPL")
+        asset_class: Optional filter: cn_equity, us_equity, or crypto_spot
 
     Returns:
-        Matching instruments with symbol, name, and venue. Empty list when
-        nothing matches (a real empty result); a failure raises a tool error.
+        Matching instruments with symbol, name, venue and asset class. Empty
+        list when nothing matches (a real empty result); a failure raises a
+        tool error.
     """
+    params = {"q": query}
+    if asset_class:
+        params["asset_class"] = asset_class
     success, data = _api_call(
-        "GET", "/api/v1/instruments/search", params={"q": query}
+        "GET", "/api/v1/instruments/search", params=params
     )
     if success:
         return data
@@ -347,6 +352,24 @@ def get_bars(symbol: str, timeframe: str = "1d", limit: int = 200) -> list[dict]
         f"/api/v1/instruments/{symbol}/bars",
         params={"timeframe": timeframe, "limit": limit},
     )
+    if success:
+        return data
+    raise ToolError(_unavailable_message(data))
+
+
+@mcp.tool(annotations=annotations_for("get_instrument_reference"))
+def get_instrument_reference(symbol: str) -> dict:
+    """Get an instrument's reference detail, including source and relationships.
+
+    Args:
+        symbol: Trading symbol (e.g. "AAPL", "BTC-USD", "600000")
+
+    Returns:
+        The reference (asset class, venue, quote currency, source, as-of,
+        stale/degraded markers) and its relationships (venue, issuer, industry,
+        tracked index) when the reference sources declare them.
+    """
+    success, data = _api_call("GET", f"/api/v1/instruments/{symbol}/reference")
     if success:
         return data
     raise ToolError(_unavailable_message(data))

@@ -201,6 +201,9 @@ class Account(Base):
     # Per-account simulated venue in the execution engine, e.g. "PAPER-A1B2C3D4E5F6".
     venue: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     currency: Mapped[str] = mapped_column(String(8), default="USD")
+    #: Declared tradable asset classes. NULL (pre-multi-asset accounts) means
+    #: "all supported" — a migration must not lock existing users out.
+    asset_classes: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     starting_balance: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=Decimal("100000"))
     cash_balance: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=Decimal("100000"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -240,6 +243,11 @@ class Order(Base):
     client_order_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
     instrument_id: Mapped[str] = mapped_column(String(80), index=True)  # e.g. "AAPL.NASDAQ"
     symbol: Mapped[str] = mapped_column(String(40), index=True)
+    # Snapshotted at placement: a reference reclassification must not rewrite
+    # what an old order meant. NULL = row predates multi-asset support.
+    asset_class: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    quote_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    settlement_rule: Mapped[str | None] = mapped_column(String(8), nullable=True)
     side: Mapped[str] = mapped_column(String(8))                       # BUY / SELL
     order_type: Mapped[str] = mapped_column(String(8))                 # MARKET / LIMIT / STOP / STOP_LIMIT
     quantity: Mapped[Decimal] = mapped_column(Numeric(20, 8))
@@ -273,6 +281,9 @@ class Fill(Base):
     )
     instrument_id: Mapped[str] = mapped_column(String(80))
     side: Mapped[str] = mapped_column(String(8))
+    asset_class: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    quote_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    settlement_rule: Mapped[str | None] = mapped_column(String(8), nullable=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(20, 8))
     price: Mapped[Decimal] = mapped_column(Numeric(20, 8))
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
@@ -343,6 +354,10 @@ class PositionLot(Base):
     remaining: Mapped[Decimal] = mapped_column(Numeric(20, 8))
     #: Per-share cost including the buy's commission, so realized PnL is net.
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(20, 8))
+    #: The settlement rule this lot was opened under (T+0 / T+1). Stored on the
+    #: row so a later instrument change cannot retroactively make old buys
+    #: sellable or unsellable.
+    settlement_rule: Mapped[str | None] = mapped_column(String(8), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
@@ -358,6 +373,9 @@ class Position(Base):
     )
     instrument_id: Mapped[str] = mapped_column(String(80))
     symbol: Mapped[str] = mapped_column(String(40))
+    asset_class: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    quote_currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    settlement_rule: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # Signed: positive = long, negative = short.
     quantity: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
     avg_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))

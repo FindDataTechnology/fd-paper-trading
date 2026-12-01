@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
+from enum import Enum
 
 # Supported bar timeframes for historical OHLCV requests, mapped to their
 # duration in seconds. The set is enforced by the bars endpoint.
@@ -18,23 +19,72 @@ DEFAULT_BAR_LIMIT = 200
 MAX_BAR_LIMIT = 1_000
 
 
+class AssetClass(str, Enum):
+    """The asset classes this service trades. Values are the public contract."""
+
+    CN_EQUITY = "cn_equity"
+    US_EQUITY = "us_equity"
+    CRYPTO_SPOT = "crypto_spot"
+
+
+def classify_symbol(symbol: str) -> AssetClass | None:
+    """Infer the asset class from the symbol's shape.
+
+    Shape only: consumers still resolve the instrument through reference data.
+    ``600000`` / ``600000.SH`` -> CN equity; ``AAPL`` -> US equity;
+    ``BTC-USD`` / ``ETH/USDT`` -> crypto spot.
+    """
+    s = (symbol or "").strip().upper()
+    if not s:
+        return None
+    if "/" in s or "-" in s:
+        return AssetClass.CRYPTO_SPOT
+    head = s.split(".")[0]
+    if head.isdigit():
+        return AssetClass.CN_EQUITY
+    if head.isalpha() and 1 <= len(head) <= 5:
+        return AssetClass.US_EQUITY
+    return None
+
+
+class TradingCalendar(str, Enum):
+    """Whether an instrument trades continuously or only in exchange sessions."""
+
+    CONTINUOUS = "continuous"
+    EXCHANGE_SESSIONS = "exchange_sessions"
+
+
+class SettlementRule(str, Enum):
+    """When a bought lot becomes sellable."""
+
+    T0 = "T+0"
+    T1 = "T+1"
+
+
 @dataclass(frozen=True)
 class Instrument:
     """A tradable instrument as this service understands it.
 
     ``symbol_id`` is the order-book identifier recorded on orders, fills and
-    positions — the ``SYMBOL.VENUE`` form (e.g. ``AAPL.SIM``). ``price_tick``
-    and ``size_increment`` carry the precision used when quantizing fills;
-    everything else is descriptive.
+    positions — the ``SYMBOL.VENUE`` form (e.g. ``AAPL.SIM``). ``asset_class``
+    and the market attributes below are what every consumer must honour;
+    they are never inferred from the symbol's shape at the consumer.
     """
 
     symbol: str
     symbol_id: str
     venue: str
+    asset_class: AssetClass
     name: str = ""
-    asset_class: str = "equity"
+    quote_currency: str = "USD"
+    trading_calendar: TradingCalendar = TradingCalendar.EXCHANGE_SESSIONS
+    settlement_rule: SettlementRule = SettlementRule.T1
     price_tick: Decimal = Decimal("0.01")
     size_increment: Decimal = Decimal("1")
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.asset_class, AssetClass):
+            raise ValueError(f"unknown asset class: {self.asset_class!r}")
 
     def __str__(self) -> str:
         return self.symbol_id
@@ -57,6 +107,8 @@ class InstrumentSearchResult:
     symbol: str
     name: str
     venue: str
+    asset_class: str = ""
+    quote_currency: str = ""
 
 
 @dataclass(frozen=True)
