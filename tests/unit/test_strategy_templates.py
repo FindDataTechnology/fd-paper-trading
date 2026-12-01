@@ -83,7 +83,7 @@ def test_integral_float_accepted_as_integer():
         ("sma_cross", {"fast": 5}, "missing required parameter 'quantity'"),
         ("sma_cross", {"quantity": 10, "bogus": 1}, "unknown parameter 'bogus'"),
         ("sma_cross", {"quantity": 10, "fast": 30, "slow": 10}, "must be less than"),
-        ("sma_cross", {"quantity": True}, "must be an integer"),
+        ("sma_cross", {"quantity": True}, "must be a number"),
         (
             "rsi_reversion",
             {"quantity": 5, "oversold": 70, "overbought": 30},

@@ -227,7 +227,10 @@ def _oversold_overbought_check(params: dict) -> list[str]:
     return []
 
 
-_QUANTITY = {"type": "integer", "minimum": 1, "description": "Shares per trade"}
+#: Units per trade. A number (not an integer) so crypto instruments can trade
+#: fractions; equity instruments still reject non-whole quantities at order
+#: placement through their size increment.
+_QUANTITY = {"type": "number", "minimum": 0.00000001, "description": "Units per trade"}
 
 
 CATALOG: dict[str, TemplateDef] = {
