@@ -43,7 +43,7 @@ from decimal import Decimal
 from typing import Mapping
 
 from ..marketdata.provider import Bar
-from .backtester import BarEvaluator, EvaluationError
+from .contracts import BarEvaluator, EvaluationError
 from .codegen import SAFE_BUILTINS, validate_source_strict
 from .ctx import StrategyContext, SymbolSeries, WeightContext
 

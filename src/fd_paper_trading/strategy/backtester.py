@@ -23,8 +23,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Protocol
-
 from ..marketdata.provider import Bar
 from .run_stats import headline_stats, max_drawdown as _max_drawdown, sharpe as _sharpe
 from .costs import CostModel, CostTotals, accumulate, apply_costs
@@ -32,18 +30,9 @@ from .ctx import Signal, StrategyContext
 from .risk_overlay import CooldownState, RiskConfig, evaluate_bar_overlay
 from .spec import CodeSpec, StrategySpec, TemplateSpec
 from .templates import make_evaluator
-
-
-class EvaluationError(Exception):
-    """A bar evaluation failed; the run must transition to FAILED."""
-
-
-class BarEvaluator(Protocol):
-    """One strategy instance over one replay; holds cross-bar state."""
-
-    async def evaluate(self, ctx: StrategyContext) -> None:
-        """Run ``on_bar(ctx)`` for the bar at the end of ``ctx``'s window."""
-        ...
+# The evaluator contract lives in a light module so the per-bar sandbox worker
+# does not import this file (and its pydantic spec chain) on every spawn.
+from .contracts import BarEvaluator, EvaluationError  # noqa: F401
 
 
 class _TemplateBarEvaluator:

@@ -12,16 +12,6 @@ replay``) or the names below (resolved via ``__getattr__``).
 from .costs import CostModel, CostTotals
 from .ctx import Signal, StrategyContext
 from .codegen import CodeValidationError, validate_source, validate_source_strict
-from .spec import (
-    CodeSpec,
-    Rebalance,
-    SpecValidationError,
-    StrategySpec,
-    TemplateSpec,
-    WeightSpec,
-    spec_summary,
-    validate_spec,
-)
 from .templates import (
     CATALOG,
     TemplateValidationError,
@@ -31,6 +21,14 @@ from .templates import (
 )
 
 _LAZY = {
+    "CodeSpec": ".spec",
+    "Rebalance": ".spec",
+    "SpecValidationError": ".spec",
+    "StrategySpec": ".spec",
+    "TemplateSpec": ".spec",
+    "WeightSpec": ".spec",
+    "spec_summary": ".spec",
+    "validate_spec": ".spec",
     "PaperRunSupervisor": ".runner",
     "BacktestResult": ".backtester",
     "BarEvaluator": ".backtester",
