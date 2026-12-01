@@ -125,6 +125,16 @@ def create_app(
         rate_limit_per_second=settings.order_rate_per_second,
         rate_limit_burst=settings.order_rate_burst,
     )
+    from ..reference.live import build_reference_provider
+
+    reference_provider = build_reference_provider(
+        settings.fd_open_data_mcp_url,
+        settings.fd_open_data_mcp_token,
+        settings.fd_business_mcp_url,
+        settings.fd_business_mcp_token,
+    )
+    if reference_provider is not None:
+        app.state.reference_provider = reference_provider
     app.state.realtime = ConnectionManager(provider=provider)
     app.state.strategy_runner = PaperRunSupervisor(app)
     app.state.stop_sweeper = StopSweeper(

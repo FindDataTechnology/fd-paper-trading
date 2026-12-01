@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     #: service reads market data from that service instead of a local DB copy.
     fd_open_data_mcp_url: str = ""
     fd_open_data_mcp_token: str = ""
+    #: fd-find-data-business-mcp (business indicators + entity graph).
+    fd_business_mcp_url: str = ""
+    fd_business_mcp_token: str = ""
     #: Production live routing is a separate operator decision; testnet is not gated.
     live_production_enabled: bool = False
     # 旧选择器 MARKET_DATA_PROVIDER 已在 task 6.4 删除：它的映射层一个版本的生命期

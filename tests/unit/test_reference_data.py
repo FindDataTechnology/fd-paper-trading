@@ -92,3 +92,32 @@ async def test_reference_without_asset_class_is_refused():
     provider = ReferenceDataProvider(_ok({"venue": "XNAS"}), _none)
     with pytest.raises(ValueError, match="asset_class"):
         await provider.resolve("AAPL")
+
+
+@pytest.mark.asyncio
+async def test_live_reference_wiring_uses_open_data_and_business_graph(monkeypatch):
+    import fd_paper_trading.reference.live as live
+
+    class FakeClient:
+        def __init__(self, url, token=""):
+            self.url = url
+
+        def call_tool(self, name, args):
+            if name == "get_entity":
+                return {"code": "AAPL", "name_en": "Apple Inc.",
+                        "metadata": {"exchange": "NASDAQ"}}
+            if name == "graph_search":
+                return {"results": [{"code": "gics_45", "name": "Technology"}]}
+            return None
+
+    monkeypatch.setattr(live, "McpHttpClient", FakeClient)
+    provider = live.build_reference_provider(
+        "http://open-data/mcp", "", "http://business/mcp", ""
+    )
+    assert provider is not None
+    ref = await provider.resolve("AAPL")
+    assert ref is not None
+    assert ref.asset_class == "us_equity"
+    assert ref.venue == "NASDAQ"
+    detail = await provider.detail("AAPL")
+    assert detail["relationships"]["neighbors"][0]["code"] == "gics_45"
