@@ -77,3 +77,25 @@ async def reconcile_account(
     report = compare_positions(local_positions, venue)
     apply(account, report)
     return report
+
+
+async def cancel_resting_live_orders(session, account_id=None) -> int:
+    """Kill-switch companion: cancel non-terminal LIVE orders.
+
+    With ``account_id`` only that account is touched; without it every account
+    (the global switch engages across the deployment). Paper orders are
+    untouched — the switch is about venue-exposed risk. Returns the number of
+    orders cancelled.
+    """
+    from sqlalchemy import update
+
+    from ..persistence.models import ACTIVE_ORDER_STATUSES, Order, OrderStatus
+
+    stmt = update(Order).where(
+        Order.execution_mode == "live",
+        Order.status.in_(ACTIVE_ORDER_STATUSES),
+    )
+    if account_id is not None:
+        stmt = stmt.where(Order.account_id == account_id)
+    result = await session.execute(stmt.values(status=OrderStatus.CANCELLED))
+    return result.rowcount or 0

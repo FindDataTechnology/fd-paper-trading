@@ -54,6 +54,14 @@ async def lifespan(app: FastAPI):
     # A resting stop's trigger point is "a new quote arrives"; a manually traded
     # account produces none on its own, so the sweeper supplies that tick.
     await app.state.stop_sweeper.start()
+    # Global kill switch: engaged at boot, no live order may rest. Paper is
+    # untouched (the sweep filters execution_mode == "live").
+    if getattr(app.state.settings, "live_kill_switch", False):
+        from ..live.reconcile import cancel_resting_live_orders
+
+        async with app.state.db.session_factory() as session:
+            await cancel_resting_live_orders(session)
+            await session.commit()
     try:
         yield
     finally:

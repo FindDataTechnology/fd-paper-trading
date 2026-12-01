@@ -262,8 +262,11 @@ async def kill_live_execution(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """Kill-switch: disable live routing immediately."""
+    """Kill-switch: disable live routing immediately and cancel resting live orders."""
     account = await _get_owned_account(account_id, user.id, session)
     state = live_disable(account)
+    from ...live.reconcile import cancel_resting_live_orders
+
+    await cancel_resting_live_orders(session, account.id)
     await session.commit()
     return state.as_dict()
