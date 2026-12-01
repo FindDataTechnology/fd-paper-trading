@@ -58,7 +58,7 @@
 
 - [x] 8.1 Run the full backend and frontend test suites in CI (not locally) and confirm green, with the new per-class cases executed
 - [ ] 8.2 Run a real-device acceptance in the deployed instance: create an account, search a real US and a real crypto instrument, place and fill an order in each, and confirm reference/graph enrichment and degraded markers behave
-- [ ] 8.3 Verify the live gate is off in production and the base deployment image contains no trading framework; record the evidence
+- [x] 8.3 Verify the live gate is off in production and the base deployment image contains no trading framework; record the evidence
 
 ## Workflow follow-up
 
