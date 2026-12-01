@@ -247,6 +247,41 @@ def error_response_fixture():
 # ===== fd-quant compute plane (backtest-engine-v2, design D2) =====
 
 
+def _warm_compute_plane(url: str, proc) -> None:
+    """Port-open != ready: uvicorn binds its socket before the heavy compute
+    imports finish, so on a loaded CI runner the first MCP ``initialize`` can
+    exceed the client's 15s timeout (observed ReadTimeout flakes). Poll a real
+    ``initialize`` until the server answers, then the session's first real call
+    is a warmed, cheap round-trip."""
+    import time
+
+    import httpx
+
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            out = proc.stdout.read() if proc.stdout else ""
+            raise RuntimeError(f"compute plane exited early:\n{out[-2000:]}")
+        try:
+            r = httpx.post(
+                url,
+                json={
+                    "jsonrpc": "2.0", "id": 0, "method": "initialize",
+                    "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                               "clientInfo": {"name": "fd-paper-trading-test", "version": "1"}},
+                },
+                timeout=10.0,
+                trust_env=False,
+            )
+            if r.status_code == 200 and r.headers.get("mcp-session-id"):
+                return
+        except Exception:  # noqa: BLE001 - not ready yet
+            pass
+        time.sleep(0.5)
+    proc.kill()
+    raise RuntimeError(f"compute plane {url} did not answer initialize within 90s")
+
+
 @pytest.fixture(scope="session")
 def compute_plane_server():
     """Start the **real** fd-quant compute plane and point the client at it.
@@ -300,6 +335,7 @@ def compute_plane_server():
         proc.kill()
         raise RuntimeError(f"compute plane did not open port {port} within 30s")
 
+    _warm_compute_plane(url, proc)
     previous = os.environ.get("FD_QUANT_COMPUTE_ENDPOINT")
     os.environ["FD_QUANT_COMPUTE_ENDPOINT"] = url
     try:
@@ -370,10 +406,12 @@ def _compute_plane_for_backtests(request):
         proc.kill()
         raise RuntimeError(f"compute plane did not open port {port} within 30s")
 
+    url = f"http://127.0.0.1:{port}/mcp"
+    _warm_compute_plane(url, proc)
     previous = os.environ.get("FD_QUANT_COMPUTE_ENDPOINT")
-    os.environ["FD_QUANT_COMPUTE_ENDPOINT"] = f"http://127.0.0.1:{port}/mcp"
+    os.environ["FD_QUANT_COMPUTE_ENDPOINT"] = url
     try:
-        yield f"http://127.0.0.1:{port}/mcp"
+        yield url
     finally:
         if previous is None:
             os.environ.pop("FD_QUANT_COMPUTE_ENDPOINT", None)
