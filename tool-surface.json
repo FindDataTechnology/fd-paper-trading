@@ -67,6 +67,12 @@
       "idempotentHint": true,
       "openWorldHint": true
     },
+    "get_instrument_reference": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
     "list_strategy_templates": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -218,5 +224,63 @@
     "upstream": "http://cheap6.mesh.finddata.cn:31894/mcp",
     "expected_tool_count": 19,
     "consumption_note": "壹座/私有客户端的逐用户消费走 mesh 直连（上游不进 registry 网关的 mcp-proxy——网关剥客户端 Authorization，见 auth_server/server.py _forward_headers）。网关条目仅作 discoverability；无每用户 scope/计费闸，身份与账本在本服务侧。"
+  },
+  "rules": {
+    "commercial_tools": [
+      "cancel_order",
+      "create_account",
+      "create_strategy",
+      "get_account",
+      "get_bars",
+      "get_instrument_reference",
+      "get_strategy",
+      "get_strategy_run",
+      "list_accounts",
+      "list_orders",
+      "list_positions",
+      "list_strategies",
+      "list_strategy_runs",
+      "list_strategy_templates",
+      "place_order",
+      "run_backtest",
+      "search_instruments",
+      "start_strategy",
+      "stop_strategy",
+      "update_strategy"
+    ],
+    "commercial_exemptions": [
+      {
+        "tool": "cancel_order",
+        "reason": "纸面交易的核心用户动作：只写调用者自己的模拟账户/沙箱状态，不触达真实资金或外部系统；消费者面必须有它。"
+      },
+      {
+        "tool": "create_account",
+        "reason": "纸面交易的核心用户动作：只写调用者自己的模拟账户/沙箱状态，不触达真实资金或外部系统；消费者面必须有它。"
+      },
+      {
+        "tool": "create_strategy",
+        "reason": "纸面交易的核心用户动作：只写调用者自己的模拟账户/沙箱状态，不触达真实资金或外部系统；消费者面必须有它。"
+      },
+      {
+        "tool": "place_order",
+        "reason": "纸面交易的核心用户动作：只写调用者自己的模拟账户/沙箱状态，不触达真实资金或外部系统；消费者面必须有它。"
+      },
+      {
+        "tool": "run_backtest",
+        "reason": "纸面交易的核心用户动作：只写调用者自己的模拟账户/沙箱状态，不触达真实资金或外部系统；消费者面必须有它。"
+      },
+      {
+        "tool": "start_strategy",
+        "reason": "纸面交易的核心用户动作：只写调用者自己的模拟账户/沙箱状态，不触达真实资金或外部系统；消费者面必须有它。"
+      },
+      {
+        "tool": "stop_strategy",
+        "reason": "纸面交易的核心用户动作：只写调用者自己的模拟账户/沙箱状态，不触达真实资金或外部系统；消费者面必须有它。"
+      },
+      {
+        "tool": "update_strategy",
+        "reason": "纸面交易的核心用户动作：只写调用者自己的模拟账户/沙箱状态，不触达真实资金或外部系统；消费者面必须有它。"
+      }
+    ]
   }
 }
