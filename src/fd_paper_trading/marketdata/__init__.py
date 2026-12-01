@@ -66,6 +66,7 @@ def __getattr__(name: str):
             No source name appears here (change task 3.3) — swapping a source is
             a declarations edit, not a code edit.
             """
+            from .provider import AssetClass
             from .selection import (
                 PROVIDER_FD_OPEN_DATA,
                 PROVIDER_FEDERATED,

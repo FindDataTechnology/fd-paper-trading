@@ -103,3 +103,13 @@ def test_build_uses_the_mcp_service_when_configured():
     assert provider.get_instrument("AAPL").asset_class is AssetClass.US_EQUITY
     assert provider.get_instrument("BTC-USD").asset_class is AssetClass.CRYPTO_SPOT
     assert provider.get_instrument("600000") is None  # no CN source configured
+
+
+def test_default_build_without_any_source_is_simulated():
+    """The no-MCP/no-source path must still bind AssetClass (startup regression)."""
+    from fd_paper_trading.config import Settings
+    from fd_paper_trading.marketdata import build_market_data_provider
+    from fd_paper_trading.marketdata.simulated import SimulatedMarketDataProvider
+
+    provider = build_market_data_provider(Settings(market_data_source_id=""))
+    assert isinstance(provider, SimulatedMarketDataProvider)
