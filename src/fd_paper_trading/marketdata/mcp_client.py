@@ -68,13 +68,27 @@ class McpHttpClient:
 
     @staticmethod
     def _parse_sse(text: str, wanted_id: Any) -> dict[str, Any] | None:
-        last = None
+        """Parse SSE events; a data field may span several lines.
+
+        FastMCP splits a large JSON-RPC result across multiple ``data:`` lines
+        (the newlines are legal whitespace inside JSON). Parsing each line alone
+        truncates the payload — measured on ``list_entities`` (24KB → nine
+        lines), which surfaced as an empty tool response.
+        """
+        events: list[str] = []
+        data_lines: list[str] = []
         for line in text.splitlines():
-            if not line.startswith("data:"):
+            if line == "":
+                if data_lines:
+                    events.append("\n".join(data_lines))
+                    data_lines = []
                 continue
-            raw = line[5:].strip()
-            if not raw:
-                continue
+            if line.startswith("data:"):
+                data_lines.append(line[5:].lstrip(" "))
+        if data_lines:
+            events.append("\n".join(data_lines))
+        last = None
+        for raw in events:
             try:
                 msg = json.loads(raw)
             except ValueError:

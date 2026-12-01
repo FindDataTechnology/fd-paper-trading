@@ -113,3 +113,17 @@ def test_default_build_without_any_source_is_simulated():
 
     provider = build_market_data_provider(Settings(market_data_source_id=""))
     assert isinstance(provider, SimulatedMarketDataProvider)
+
+
+def test_sse_multiline_data_is_reassembled():
+    from fd_paper_trading.marketdata.mcp_client import McpHttpClient
+
+    text = (
+        "event: message\n"
+        "data: {\"jsonrpc\":\"2.0\",\"id\":2,\n"
+        'data: "result":{"content":[{"text":"ok"}]}}\n'
+        "\n"
+    )
+    msg = McpHttpClient._parse_sse(text, 2)
+    assert msg is not None
+    assert msg["result"]["content"][0]["text"] == "ok"
