@@ -8,7 +8,15 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...accounts.schemas import AccountCreate, AccountDeposit, AccountOut, AccountReset, AccountSummary
+from ...accounts.schemas import (
+    AccountCreate,
+    AccountDeposit,
+    AccountOut,
+    AccountReset,
+    AccountSummary,
+    LiveExecutionOut,
+    LiveExecutionUpdate,
+)
 from ...accounts.service import AccountService
 from ...auth.dependencies import get_current_user, get_session
 from ...persistence.models import Account, User
@@ -17,6 +25,7 @@ from ...config import get_settings
 from ...persistence.models import Fill
 from ..errors import APIError
 from ..schemas import DailyPnlGap, DailyPnlOut, OrderOut, PositionOut
+from ...live.gate import LiveGateError, disable as live_disable, enable as live_enable, status as live_status
 
 router = APIRouter(tags=["accounts"])
 
@@ -208,3 +217,53 @@ async def list_orders(
     return await OrderRepository(session).list_for_account(
         account_id, user.id, status, strategy_run_id
     )
+
+
+@router.get("/accounts/{account_id}/live", response_model=LiveExecutionOut)
+async def get_live_execution(
+    account_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    account = await _get_owned_account(account_id, user.id, session)
+    return live_status(account).as_dict()
+
+
+@router.put("/accounts/{account_id}/live", response_model=LiveExecutionOut)
+async def set_live_execution(
+    account_id: uuid.UUID,
+    payload: LiveExecutionUpdate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    account = await _get_owned_account(account_id, user.id, session)
+    settings = getattr(request.app.state, "settings", None) or get_settings()
+    try:
+        if payload.enabled:
+            state = live_enable(
+                account,
+                venue=payload.venue,
+                environment=payload.environment,
+                credential_ref=payload.credential_ref,
+                production_enabled=settings.live_production_enabled,
+            )
+        else:
+            state = live_disable(account)
+    except LiveGateError as exc:
+        raise APIError(exc.code, str(exc), 400) from exc
+    await session.commit()
+    return state.as_dict()
+
+
+@router.delete("/accounts/{account_id}/live", response_model=LiveExecutionOut)
+async def kill_live_execution(
+    account_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Kill-switch: disable live routing immediately."""
+    account = await _get_owned_account(account_id, user.id, session)
+    state = live_disable(account)
+    await session.commit()
+    return state.as_dict()

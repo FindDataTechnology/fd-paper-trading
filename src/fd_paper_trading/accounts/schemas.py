@@ -52,3 +52,19 @@ class AccountSummary(BaseModel):
     open_positions: int
     open_orders: int
     created_at: datetime
+
+
+class LiveExecutionUpdate(BaseModel):
+    enabled: bool
+    venue: str = ""
+    environment: str = "testnet"
+    credential_ref: str = ""
+
+
+class LiveExecutionOut(BaseModel):
+    enabled: bool
+    venue: str = ""
+    environment: str = ""
+    #: Whether a credential reference is configured. The reference/value itself
+    #: is never returned.
+    credentials_configured: bool = False

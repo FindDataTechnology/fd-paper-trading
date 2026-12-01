@@ -98,6 +98,16 @@ class OrderCreate(BaseModel):
     limit_price: Decimal | None = Field(default=None, gt=0)
     stop_price: Decimal | None = Field(default=None, gt=0)
     client_order_id: str | None = Field(default=None, max_length=80)
+    #: "paper" (default) or "live". Live requires the account gate and, today,
+    #: rejects with live_runtime_unavailable because the runtime is not installed.
+    execution_mode: str = "paper"
+
+    @field_validator("execution_mode")
+    @classmethod
+    def _valid_mode(cls, v: str) -> str:
+        if v not in ("paper", "live"):
+            raise ValueError("execution_mode must be paper or live")
+        return v
 
     @field_validator("side")
     @classmethod
@@ -137,6 +147,9 @@ class OrderModify(BaseModel):
     limit_price: Decimal | None = Field(default=None, gt=0)
     stop_price: Decimal | None = Field(default=None, gt=0)
     client_order_id: str | None = Field(default=None, max_length=80)
+    #: "paper" (default) or "live". Live requires the account gate and, today,
+    #: rejects with live_runtime_unavailable because the runtime is not installed.
+    execution_mode: str = "paper"
 
     @model_validator(mode="after")
     def _requires_a_change(self) -> "OrderModify":

@@ -204,6 +204,9 @@ class Account(Base):
     #: Declared tradable asset classes. NULL (pre-multi-asset accounts) means
     #: "all supported" — a migration must not lock existing users out.
     asset_classes: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    #: Live-execution gate: {"enabled", "venue", "environment", "credential_ref"}.
+    #: NULL/disabled = paper only. Never holds a secret, only a reference.
+    live_execution: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     starting_balance: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=Decimal("100000"))
     cash_balance: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=Decimal("100000"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

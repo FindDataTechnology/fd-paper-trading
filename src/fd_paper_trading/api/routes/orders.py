@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...auth.dependencies import get_current_user, get_session
 from ...execution import OrderRejected, PaperExecutionService
+from ...live.gate import LiveGateError, assert_live_allowed
 from ...persistence.models import User
 from ...persistence.repositories import (
     AccountRepository,
@@ -52,6 +53,18 @@ async def place_order(
     )
     if account is None:
         raise APIError("not_found", "Account not found", 404)
+    if payload.execution_mode == "live":
+        try:
+            assert_live_allowed(account)
+        except LiveGateError as exc:
+            raise APIError(exc.code, str(exc), 400) from exc
+        # The gate passed, but this deployment has no live runtime installed.
+        # Say so instead of silently treating the order as paper.
+        raise APIError(
+            "live_runtime_unavailable",
+            "Live execution runtime is not installed in this deployment",
+            400,
+        )
     try:
         order = await exec_service.place_order(
             session,
@@ -127,6 +140,18 @@ async def modify_order(
     )
     if account is None:
         raise APIError("not_found", "Account not found", 404)
+    if payload.execution_mode == "live":
+        try:
+            assert_live_allowed(account)
+        except LiveGateError as exc:
+            raise APIError(exc.code, str(exc), 400) from exc
+        # The gate passed, but this deployment has no live runtime installed.
+        # Say so instead of silently treating the order as paper.
+        raise APIError(
+            "live_runtime_unavailable",
+            "Live execution runtime is not installed in this deployment",
+            400,
+        )
     try:
         new_order = await exec_service.replace_order(
             session,
