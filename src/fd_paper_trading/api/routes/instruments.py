@@ -120,7 +120,8 @@ async def get_bars(
         # Any provider that still raises on an unserved timeframe must not turn
         # a client mistake into a 500.
         raise APIError("invalid_timeframe", str(exc), 400) from exc
-    instrument = provider.get_instrument(symbol)
+    _get_instrument = getattr(provider, "get_instrument", None)
+    instrument = _get_instrument(symbol) if _get_instrument else None
     if instrument is not None:
         response.headers["X-Instrument-Asset-Class"] = instrument.asset_class.value
         response.headers["X-Instrument-Quote-Currency"] = instrument.quote_currency

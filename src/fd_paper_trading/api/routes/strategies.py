@@ -395,7 +395,8 @@ async def _replay_single_symbol(app, run, spec, start: date, end: date, costs=No
     _assert_no_lookahead([_bar_date(b).isoformat() for b in bars],
                          end.isoformat(), where=f"symbol {spec.symbol}")
     provider = getattr(app.state, "market_data_provider", None)
-    inst = provider.get_instrument(spec.symbol) if provider else None
+    _get_instrument = getattr(provider, "get_instrument", None)
+    inst = _get_instrument(spec.symbol) if _get_instrument else None
     settlement, _lot = simulation_terms(inst)
     return await replay(bars, evaluator, Decimal(run.params["initial_cash"]), costs,
                         risk=risk, settlement_rule=settlement)
@@ -759,11 +760,9 @@ async def start_backtest(
     # later default change can't retroactively claim this run used other rules.
     # cost=None is recorded as "mode: none" (modelled-and-zero), not as missing.
     _symbol = strategy.spec.get("symbol") if isinstance(strategy.spec, dict) else None
-    _inst = (
-        request.app.state.market_data_provider.get_instrument(_symbol)
-        if _symbol and getattr(request.app.state, "market_data_provider", None)
-        else None
-    )
+    _provider = getattr(request.app.state, "market_data_provider", None)
+    _get_instrument = getattr(_provider, "get_instrument", None)
+    _inst = _get_instrument(_symbol) if (_symbol and _get_instrument) else None
     _settlement, _lot = simulation_terms(_inst)
     params["simulation_profile"] = build_profile(
         cost_model=payload.cost_model,
@@ -995,11 +994,9 @@ async def start_paper_run(
     # service rather than restated — a profile that disagrees with what actually
     # charged would be worse than none.
     _sym = params.get("symbol") or (params.get("universe") or [None])[0]
-    _inst = (
-        request.app.state.market_data_provider.get_instrument(_sym)
-        if _sym and getattr(request.app.state, "market_data_provider", None)
-        else None
-    )
+    _provider = getattr(request.app.state, "market_data_provider", None)
+    _get_instrument = getattr(_provider, "get_instrument", None)
+    _inst = _get_instrument(_sym) if (_sym and _get_instrument) else None
     _settlement, _lot = simulation_terms(_inst)
     params["simulation_profile"] = build_profile(
         cost_model=getattr(
