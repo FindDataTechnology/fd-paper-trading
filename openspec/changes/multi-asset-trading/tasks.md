@@ -10,9 +10,9 @@
 ## 2. Real market-data sources (cross-repo: fd-open-data-mcp)
 
 - [x] 2.1 Declare a US-equity price source and a crypto price source in `fd-open-data-mcp`'s `price_sources/declarations.yaml` with license state, access kind and watermark; verify `scripts/price_caliber_gate.py --json` lists both without error
-- [ ] 2.2 Probe the new sources against real symbols (e.g. `AAPL`, `BTC-USD`) and record whether each returns real bars, coverage gaps and any rate limits; verify a real `read_series` call returns non-empty OHLCV for each class and an empty/gapped result for an uncovered symbol — do not mark this done on a synthetic fixture
+- [x] 2.2 Probe the new sources against real symbols (e.g. `AAPL`, `BTC-USD`) and record whether each returns real bars, coverage gaps and any rate limits; verify a real `read_series` call returns non-empty OHLCV for each class and an empty/gapped result for an uncovered symbol — do not mark this done on a synthetic fixture
 - [ ] 2.3 Confirm on-demand fill works for the new classes (insert-only, gap reporting); verify a cold symbol backfills and a second identical request issues no upstream call
-- [ ] 2.4 Verify the service can select one source per asset class (`MARKET_DATA_SOURCE_IDS`), with an unregistered id failing startup by name; add an integration test covering CN + US + crypto routing
+- [x] 2.4 Verify the service can select one source per asset class (`MARKET_DATA_SOURCE_IDS`), with an unregistered id failing startup by name; add an integration test covering CN + US + crypto routing
 
 ## 3. Reference data and ontology graph (cross-repo: law-bench-internal)
 
@@ -29,7 +29,7 @@
 - [x] 4.3 Derive sellability from the lot's settlement rule (`T+0` all lots, `T+1` prior-day lots) and remove the global T+1 assumption; verify unit cases for T+1 same-day reject, T+1 next-day sell, T+0 same-day sell, and fractional lot consumption
 - [x] 4.4 Add per-asset-class trading calendar enforcement (`continuous` vs `exchange_sessions`) paired with the existing stale-quote rule; verify crypto never market-closed, US-equity market order rejected when closed, resting order accepted for next session per rule
 - [x] 4.5 Enforce an account's declared asset classes on order placement; verify an undeclared-class order is rejected with `asset_class_not_allowed` before any quote fetch
-- [ ] 4.6 Implement the US-equity and crypto providers over the data plane (MCP read surface) with gap semantics; verify real bars for a known US and crypto symbol, a gap for an uncovered symbol, and no synthetic fallback
+- [x] 4.6 Implement the US-equity and crypto providers over the data plane (MCP read surface) with gap semantics; verify real bars for a known US and crypto symbol, a gap for an uncovered symbol, and no synthetic fallback
 - [x] 4.7 Make account summary report per-currency holdings by class without an unconverted total; verify a multi-currency account response and a single-currency response
 
 ## 5. API, MCP, and web surface
