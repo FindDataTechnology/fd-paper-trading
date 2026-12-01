@@ -146,6 +146,9 @@ class McpHttpClient:
             raise McpError(f"tool {name} returned an error: {result}")
         structured = result.get("structuredContent")
         if structured is not None:
+            # Some tools return a single-key {"result": ...} envelope.
+            if isinstance(structured, dict) and set(structured) == {"result"}:
+                return structured["result"]
             return structured
         for item in result.get("content") or []:
             if item.get("type") == "text":

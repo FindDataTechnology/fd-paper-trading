@@ -164,3 +164,28 @@ def test_mcp_client_rehandshakes_when_session_is_lost(monkeypatch):
     msg = c._request({"jsonrpc": "2.0", "id": 1, "method": "tools/call"})
     assert reinit == [1]
     assert msg["result"] == {"ok": True}
+
+
+def test_structured_result_envelope_is_unwrapped():
+    from fd_paper_trading.marketdata.mcp_client import McpHttpClient
+
+    class Resp:
+        status_code = 200
+        headers = {}
+        text = ""
+        content = b"x"
+
+        def json(self):
+            return {"jsonrpc": "2.0", "id": 1,
+                    "result": {"structuredContent": {"result": {"code": "AAPL"}}}}
+
+    class Http:
+        def post(self, *a, **k):
+            return Resp()
+
+    c = McpHttpClient("http://mcp", token="t")
+    c._http = Http()
+    # Skip the handshake: the session id is already set.
+    c._session_id = "s"
+    out = c.call_tool("get_entity", {"entity_type": "stock", "code": "AAPL"})
+    assert out == {"code": "AAPL"}
