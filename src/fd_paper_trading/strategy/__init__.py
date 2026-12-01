@@ -1,30 +1,15 @@
 """Strategy core: spec models, indicators, evaluation contract, templates.
 
-The live runner (``PaperRunSupervisor``) is imported lazily: it pulls in the
-execution + persistence (SQLAlchemy) stack, which the custom-code sandbox
-subprocess must not pay for on every per-bar spawn. Import it via
-``from fd_paper_trading.strategy.runner import PaperRunSupervisor`` (the app does this)
-or access ``fd_paper_trading.strategy.PaperRunSupervisor`` (resolved on first use).
+Heavy modules are resolved on first use: the custom-code sandbox subprocess
+imports this package (through ``-m fd_paper_trading.strategy.sandbox_worker``)
+on every per-bar spawn, and the backtester/compute-plane chain pulls in pydantic
++ httpx (measured 5.4 s of the worker's import in the serving image; the earlier
+eager SQLAlchemy path was 11-15 s and tripped the wall clock outright). Use the
+module paths directly (``from fd_paper_trading.strategy.backtester import
+replay``) or the names below (resolved via ``__getattr__``).
 """
 
-from .compute_plane import ComputePlaneUnavailable
 from .costs import CostModel, CostTotals
-from .extended_stats import extended_stats
-from .walk_forward import (
-    expand_grid,
-    grid_size,
-    run_walk_forward,
-    run_walk_forward_weight,
-    sort_matrix,
-)
-from .backtester import (
-    BacktestResult,
-    BarEvaluator,
-    EvaluationError,
-    build_evaluator,
-    compute_stats,
-    replay,
-)
 from .ctx import Signal, StrategyContext
 from .codegen import CodeValidationError, validate_source, validate_source_strict
 from .spec import (
@@ -44,25 +29,42 @@ from .templates import (
     make_evaluator,
     validate_template_params,
 )
-from .weight_backtester import (
-    RebalanceSnapshot,
-    WeightBacktestResult,
-    build_weight_evaluator,
-    replay_weights,
-)
+
+_LAZY = {
+    "PaperRunSupervisor": ".runner",
+    "BacktestResult": ".backtester",
+    "BarEvaluator": ".backtester",
+    "EvaluationError": ".backtester",
+    "build_evaluator": ".backtester",
+    "compute_stats": ".backtester",
+    "replay": ".backtester",
+    "ComputePlaneUnavailable": ".compute_plane",
+    "extended_stats": ".extended_stats",
+    "run_walk_forward": ".walk_forward",
+    "run_walk_forward_weight": ".walk_forward",
+    "expand_grid": ".walk_forward",
+    "grid_size": ".walk_forward",
+    "sort_matrix": ".walk_forward",
+    "RebalanceSnapshot": ".weight_backtester",
+    "WeightBacktestResult": ".weight_backtester",
+    "build_weight_evaluator": ".weight_backtester",
+    "replay_weights": ".weight_backtester",
+}
 
 
 def __getattr__(name: str):
-    if name == "PaperRunSupervisor":
-        from .runner import PaperRunSupervisor
+    module = _LAZY.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import importlib
 
-        globals()[name] = PaperRunSupervisor  # cache
-        return PaperRunSupervisor
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(importlib.import_module(module, __name__), name)
+    globals()[name] = value  # cache
+    return value
 
 
 def __dir__() -> list[str]:
-    return sorted(list(globals().keys()) + ["PaperRunSupervisor"])
+    return sorted(list(globals().keys()) + list(_LAZY))
 
 
 __all__ = [
