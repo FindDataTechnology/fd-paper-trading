@@ -53,9 +53,22 @@ class CompositeMarketDataProvider(MarketDataProvider):
         return instrument
 
     async def search_instruments(self, q: str) -> list[InstrumentSearchResult]:
+        """Ask each class's provider, keeping only hits whose shape is that class.
+
+        A CN provider's entity search sees every ``stock`` row, including US
+        tickers; without this filter AAPL comes back labelled ``cn_equity`` from
+        the wrong provider. The symbol shape is the class discriminator.
+        """
         out: list[InstrumentSearchResult] = []
-        for provider in self._providers.values():
-            out.extend(await provider.search_instruments(q))
+        seen: set[str] = set()
+        for cls, provider in self._providers.items():
+            for result in await provider.search_instruments(q):
+                if classify_symbol(result.symbol) is not cls:
+                    continue
+                if result.symbol in seen:
+                    continue
+                seen.add(result.symbol)
+                out.append(result)
         return out
 
     async def get_bars(self, symbol: str, timeframe: str, limit: int) -> list[Bar]:

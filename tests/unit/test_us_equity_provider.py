@@ -140,3 +140,31 @@ async def test_unconfigured_class_is_a_gap():
     assert comp.get_instrument("600000") is None
     assert await comp.get_quote("600000") is None
     assert await comp.get_bars("600000", "1d", 10) == []
+
+
+class _SearchStub(_Stub):
+    def __init__(self, cls, hits):
+        super().__init__(cls)
+        self._hits = hits
+
+    async def search_instruments(self, q):
+        from fd_paper_trading.marketdata.provider import InstrumentSearchResult
+
+        return [
+            InstrumentSearchResult(symbol=sym, name=sym, venue="T")
+            for sym in self._hits
+        ]
+
+
+@pytest.mark.asyncio
+async def test_composite_search_drops_mislabelled_hits():
+    cn = _SearchStub(AssetClass.CN_EQUITY, ["AAPL", "600000"])
+    us = _SearchStub(AssetClass.US_EQUITY, ["AAPL"])
+    comp = CompositeMarketDataProvider(
+        {AssetClass.CN_EQUITY: cn, AssetClass.US_EQUITY: us}
+    )
+    hits = await comp.search_instruments("a")
+    symbols = [h.symbol for h in hits]
+    assert set(symbols) == {"AAPL", "600000"}
+    # AAPL must come from the US provider (the CN one is filtered out).
+    assert symbols.count("AAPL") == 1
