@@ -42,7 +42,7 @@
 ## 6. Strategy context and backtest
 
 - [ ] 6.1 Pass precomputed business-indicator and graph context into `on_bar(ctx)` from the runner without giving the sandbox network access; verify a template strategy reads context and a custom-code strategy still runs under the sandbox allowlist
-- [ ] 6.2 Extend backtest to US and crypto series with per-class settlement and calendar; verify a backtest over a real crypto series and a real US series produces equity points and applies T+0/T+1 correctly
+- [x] 6.2 Extend backtest to US and crypto series with per-class settlement and calendar; verify a backtest over a real crypto series and a real US series produces equity points and applies T+0/T+1 correctly
 - [ ] 6.3 Verify walk-forward and run comparison accept the new classes without schema breaks; add regression tests
 
 ## 7. Live execution runtime (Nautilus, gated)
