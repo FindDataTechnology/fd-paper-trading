@@ -19,7 +19,7 @@ class FakeClient:
         if name == "list_concepts":
             return [{"id": 7, "code": "CRYPTO_PRICE", "entity_type": "crypto"}]
         if name == "get_entity":
-            return {"id": 73, "code": args["code"]}
+            return {"id": 73, "code": "BTC"} if args.get("code") == "BTC" else None
         if name == "price_series":
             return {
                 "bars": [
@@ -29,8 +29,10 @@ class FakeClient:
                      "low": 60000, "close": 60000, "volume": 1},
                 ],
             }
-        if name == "list_entities":
-            return {"rows": [{"code": "BTC", "name_en": "Bitcoin"}]}
+        if name == "semantic_search_entities":
+            return {"results": [{"code": "BTC", "name_en": "Bitcoin"}]}
+        if name == "get_entity":
+            return {"id": 73, "code": "BTC"} if args.get("code") == "BTC" else None if args.get("code") == "BTC" else None
         return None
 
 

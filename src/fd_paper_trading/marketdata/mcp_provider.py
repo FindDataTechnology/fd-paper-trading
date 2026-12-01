@@ -143,34 +143,50 @@ class McpMarketDataProvider(MarketDataProvider):
         return bars
 
     async def search_instruments(self, q: str) -> list[InstrumentSearchResult]:
-        needle = (q or "").strip().lower()
+        needle = (q or "").strip()
         if not needle:
             return []
-        now = time.time()
-        if self._search_cache and now - self._search_cache[0] < 300:
-            all_rows = self._search_cache[1]
-        else:
-            raw = await asyncio.to_thread(
-                self._call,
-                "list_entities",
-                {"entity_type": self._entity_type, "limit": 1000},
-            )
-            rows = raw.get("rows") if isinstance(raw, dict) else raw
-            all_rows = [
+        # The service's semantic entity search is the right tool: list_entities
+        # only pages the first N rows (the store has ~9.6k stocks), so a ticker
+        # outside that page would never be found.
+        raw = await asyncio.to_thread(
+            self._call,
+            "semantic_search_entities",
+            {"query": needle, "entity_type": self._entity_type, "limit": 20},
+        )
+        rows = raw.get("results") if isinstance(raw, dict) else raw
+        out: list[InstrumentSearchResult] = []
+        seen: set[str] = set()
+        for r in rows or []:
+            code = str(r.get("code") or "").strip().upper()
+            if not code or code in seen:
+                continue
+            seen.add(code)
+            out.append(
                 InstrumentSearchResult(
-                    symbol=str(r.get("code")),
-                    name=str(r.get("name_en") or r.get("name_zh") or r.get("code")),
+                    symbol=code,
+                    name=str(r.get("name_en") or r.get("name_zh") or code),
                     venue=self._venue,
                     asset_class=self._asset_class.value,
                     quote_currency=self._quote_currency,
                 )
-                for r in (rows or [])
-            ]
-            self._search_cache = (now, all_rows)
-        return [
-            r for r in all_rows
-            if needle in r.symbol.lower() or needle in r.name.lower()
-        ][:50]
+            )
+        # An exact ticker match must win even if the vector rank missed it.
+        exact = await asyncio.to_thread(
+            self._call, "get_entity",
+            {"entity_type": self._entity_type, "code": needle.upper()},
+        )
+        if isinstance(exact, dict) and exact.get("code"):
+            code = str(exact["code"]).upper()
+            if code not in seen:
+                out.insert(0, InstrumentSearchResult(
+                    symbol=code,
+                    name=str(exact.get("name_en") or exact.get("name_zh") or code),
+                    venue=self._venue,
+                    asset_class=self._asset_class.value,
+                    quote_currency=self._quote_currency,
+                ))
+        return out[:50]
 
     # ---- internals ----
 
