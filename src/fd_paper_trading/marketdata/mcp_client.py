@@ -68,34 +68,29 @@ class McpHttpClient:
 
     @staticmethod
     def _parse_sse(text: str, wanted_id: Any) -> dict[str, Any] | None:
-        """Parse SSE events; a data field may span several lines.
+        """Extract the JSON-RPC message from a streamable-HTTP SSE body.
 
-        FastMCP splits a large JSON-RPC result across multiple ``data:`` lines
-        (the newlines are legal whitespace inside JSON). Parsing each line alone
-        truncates the payload — measured on ``list_entities`` (24KB → nine
-        lines), which surfaced as an empty tool response.
+        The deployed server emits one ``data:`` line whose JSON payload wraps
+        across physical lines *without* repeating the ``data:`` prefix (not
+        strict SSE). Parsing line-by-line truncates it — measured on
+        ``list_entities`` (24KB over nine lines -> empty response). So extract
+        the outermost JSON object after the first ``data:`` marker.
         """
-        events: list[str] = []
-        data_lines: list[str] = []
-        for line in text.splitlines():
-            if line == "":
-                if data_lines:
-                    events.append("\n".join(data_lines))
-                    data_lines = []
-                continue
-            if line.startswith("data:"):
-                data_lines.append(line[5:].lstrip(" "))
-        if data_lines:
-            events.append("\n".join(data_lines))
-        last = None
-        for raw in events:
-            try:
-                msg = json.loads(raw)
-            except ValueError:
-                continue
-            if wanted_id is None or msg.get("id") == wanted_id:
-                last = msg
-        return last
+        i = text.find("data:")
+        if i < 0:
+            return None
+        chunk = text[i + 5:]
+        start = chunk.find("{")
+        end = chunk.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        try:
+            msg = json.loads(chunk[start : end + 1])
+        except ValueError:
+            return None
+        if wanted_id is None or msg.get("id") == wanted_id:
+            return msg
+        return None
 
     def _initialize(self) -> None:
         if self._session_id is not None:
