@@ -312,6 +312,22 @@ class PaperExecutionService:
                 f"Symbol {symbol} is not in your group's allowed symbols",
             )
 
+        # Resting-order cap: bounds the non-terminal book, independent of the
+        # daily cap below (so it must run before the early return on an unset
+        # max_orders_per_day). An amended order's old row is CANCELLED and
+        # flushed before place_order re-counts, so an amend at the cap is not
+        # rejected spuriously.
+        max_open = group_config(user, "max_open_orders")
+        if max_open is not None:
+            active = await OrderRepository(session).list_active_for_account(
+                account.id, account.user_id
+            )
+            if len(active) >= int(max_open):
+                raise OrderRejected(
+                    "open_order_cap",
+                    f"Open-order cap of {max_open} reached for this account",
+                )
+
         max_per_day = group_config(user, "max_orders_per_day")
         if max_per_day is None:
             return

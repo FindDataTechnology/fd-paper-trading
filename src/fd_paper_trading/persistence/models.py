@@ -113,6 +113,10 @@ DEFAULT_GROUP_CONFIG = {
     # Per-symbol notional cap on a long position, at the current ask. None =
     # unlimited (no behavior change unless a group sets it). SELLs are not capped.
     "max_position_value": None,
+    # Cap on the number of non-terminal (resting) orders an account may hold.
+    # None = unlimited. Immediate-fill market orders don't accumulate, so this
+    # bounds the resting book (the runaway case), not every order.
+    "max_open_orders": None,
     # Distinct symbols one user may stream over /ws, counted across *all* of that
     # user's connections. Each subscribed symbol costs one provider read per tick
     # (the production providers read the store), so this is a load multiplier, not

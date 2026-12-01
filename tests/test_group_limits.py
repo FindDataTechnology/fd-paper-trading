@@ -115,3 +115,54 @@ async def test_position_value_cap_does_not_block_sells(
     r = await place_order(h, aid, symbol="AAPL", side="SELL", quantity="1")
     assert r.status_code == 400, r.text
     assert r.json()["error"]["code"] != "position_cap_exceeded"
+
+
+async def test_open_order_cap_rejects_at_limit(
+    app, client, auth_headers, create_account, place_order
+):
+    h = await auth_headers("limits@example.com")
+    aid = (await create_account(h, starting_balance=Decimal("100000"))).json()["id"]
+    await _set_group(app, max_open_orders=1, max_orders_per_day=20)
+
+    first = await place_order(
+        h, aid, symbol="AAPL", side="BUY", order_type="LIMIT", quantity="1", limit_price="1.00"
+    )
+    assert first.status_code == 202 and first.json()["status"] == "OPEN", first.text
+
+    second = await place_order(
+        h, aid, symbol="AAPL", side="BUY", order_type="LIMIT", quantity="1", limit_price="1.00"
+    )
+    assert second.status_code == 400, second.text
+    assert second.json()["error"]["code"] == "open_order_cap"
+
+
+async def test_open_order_cap_default_unlimited(
+    app, client, auth_headers, create_account, place_order
+):
+    h = await auth_headers("limits@example.com")
+    aid = (await create_account(h, starting_balance=Decimal("100000"))).json()["id"]
+    await _set_group(app)  # default: max_open_orders None
+
+    for _ in range(2):
+        r = await place_order(
+            h, aid, symbol="AAPL", side="BUY", order_type="LIMIT", quantity="1", limit_price="1.00"
+        )
+        assert r.status_code == 202, r.text
+
+
+async def test_open_order_cap_allows_amend_at_limit(
+    app, client, auth_headers, create_account, place_order
+):
+    h = await auth_headers("limits@example.com")
+    aid = (await create_account(h, starting_balance=Decimal("100000"))).json()["id"]
+    await _set_group(app, max_open_orders=1)
+
+    o = await place_order(
+        h, aid, symbol="AAPL", side="BUY", order_type="LIMIT", quantity="1", limit_price="1.00"
+    )
+    oid = o.json()["id"]
+    # Amend cancels the old (flushes CANCELLED) before re-placing, so it must not
+    # hit the open-order cap on the account that still "held" one order.
+    r = await client.patch(f"/api/v1/orders/{oid}", json={"limit_price": "2.00"}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "OPEN"
