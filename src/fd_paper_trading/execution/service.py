@@ -149,6 +149,7 @@ class PaperExecutionService:
         strategy_run_id: uuid.UUID | None = None,
         stop_price: Decimal | None = None,
         trade_date=None,
+        execution_mode: str = "paper",
     ) -> Order:
         # Idempotency: a replay of a submission already accepted under this key
         # returns the order that key produced. Nothing is re-fetched, re-priced
@@ -174,6 +175,12 @@ class PaperExecutionService:
             raise OrderRejected("unknown_instrument", f"No instrument for symbol '{symbol}'")
 
         self._assert_asset_class_allowed(account, instrument)
+        if execution_mode == "paper_live" and getattr(self.provider, "is_simulated", False):
+            raise OrderRejected(
+                "paper_live_requires_real_data",
+                "paper-on-real-venue mode requires a real market-data provider",
+            )
+        provenance = self._provenance(execution_mode)
         quantity = self._quantize_quantity(instrument, quantity)
         self._assert_session_open(instrument, order_type)
 
@@ -221,6 +228,7 @@ class PaperExecutionService:
             account_id=account.id,
             user_id=account.user_id,
             client_order_id=client_order_id,
+            execution_mode=execution_mode,
             strategy_run_id=strategy_run_id,
             instrument_id=instrument_id,
             symbol=symbol,
@@ -245,7 +253,7 @@ class PaperExecutionService:
             for price, qty in result.fills:
                 await self._apply_fill(
                     session, account, order, instrument_id, symbol, side, qty, price,
-                    trade_date=trade_date, instrument=instrument,
+                    trade_date=trade_date, instrument=instrument, provenance=provenance,
                 )
             order.filled_quantity = result.filled_quantity
             order.avg_fill_price = result.avg_fill_price
@@ -419,6 +427,14 @@ class PaperExecutionService:
                 f"Quote for '{symbol}' is {age / 86400:.1f} days old "
                 f"(max {self.max_quote_age_seconds / 86400:.1f}); refusing to trade",
             )
+
+    def _provenance(self, execution_mode: str) -> str:
+        """How this fill came about; the ledger must not blur the three modes."""
+        if execution_mode == "live":
+            return "live"
+        if execution_mode == "paper_live":
+            return "paper_on_real_market"
+        return "synthetic" if getattr(self.provider, "is_simulated", False) else "paper_on_real_market"
 
     def _assert_asset_class_allowed(self, account: Account, instrument: Instrument) -> None:
         declared = account.asset_classes
@@ -645,6 +661,7 @@ class PaperExecutionService:
         price: Decimal,
         trade_date=None,
         instrument: Instrument | None = None,
+        provenance: str | None = None,
     ) -> None:
         position = await PositionRepository(session).get(account.id, instrument_id)
         lots = await PositionLotRepository(session).list_for(account.id, instrument_id)
@@ -761,6 +778,7 @@ class PaperExecutionService:
                 # 这一笔自己实现的那部分（买入为 0）。落到成交行上，"今日已实现"
                 # 才是一条带 ts 的求和；持仓行那个累计值仍按原样维护，两者分工不变。
                 realized_pnl=realized,
+                provenance=provenance or self._provenance(order.execution_mode or "paper"),
                 commission=fill_cost.commission,
                 stamp_tax=fill_cost.stamp_tax,
                 slippage_cost=fill_cost.slippage_cost,

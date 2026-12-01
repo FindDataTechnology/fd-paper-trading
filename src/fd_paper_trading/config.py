@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     fd_business_mcp_token: str = ""
     #: Production live routing is a separate operator decision; testnet is not gated.
     live_production_enabled: bool = False
+    #: Global kill-switch: when true, every live order is refused regardless of
+    #: the per-account gate.
+    live_kill_switch: bool = False
     # 旧选择器 MARKET_DATA_PROVIDER 已在 task 6.4 删除：它的映射层一个版本的生命期
     # 到期，且生产只剩 MARKET_DATA_SOURCE_ID。若仍设旧变量，启动期直接失败（见
     # legacy_env_guard）——弃用窗口不该永久存在，也不该悄悄继续生效。

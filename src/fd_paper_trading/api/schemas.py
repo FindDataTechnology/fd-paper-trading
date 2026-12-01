@@ -22,6 +22,7 @@ class FillOut(BaseModel):
     stamp_tax: Decimal | None = None
     slippage_cost: Decimal | None = None
     realized_pnl: Decimal | None = None
+    provenance: str | None = None
 
 
 class OrderOut(BaseModel):
@@ -30,6 +31,7 @@ class OrderOut(BaseModel):
     id: uuid.UUID
     account_id: uuid.UUID
     client_order_id: str | None = None
+    execution_mode: str | None = None
     strategy_run_id: uuid.UUID | None = None
     instrument_id: str
     symbol: str
@@ -100,13 +102,13 @@ class OrderCreate(BaseModel):
     client_order_id: str | None = Field(default=None, max_length=80)
     #: "paper" (default) or "live". Live requires the account gate and, today,
     #: rejects with live_runtime_unavailable because the runtime is not installed.
-    execution_mode: str = "paper"
+    execution_mode: str = "paper"  # paper | paper_live | live
 
     @field_validator("execution_mode")
     @classmethod
     def _valid_mode(cls, v: str) -> str:
-        if v not in ("paper", "live"):
-            raise ValueError("execution_mode must be paper or live")
+        if v not in ("paper", "paper_live", "live"):
+            raise ValueError("execution_mode must be paper, paper_live or live")
         return v
 
     @field_validator("side")
@@ -149,7 +151,7 @@ class OrderModify(BaseModel):
     client_order_id: str | None = Field(default=None, max_length=80)
     #: "paper" (default) or "live". Live requires the account gate and, today,
     #: rejects with live_runtime_unavailable because the runtime is not installed.
-    execution_mode: str = "paper"
+    execution_mode: str = "paper"  # paper | paper_live | live
 
     @model_validator(mode="after")
     def _requires_a_change(self) -> "OrderModify":

@@ -50,12 +50,16 @@ export interface FillOut {
   stamp_tax: string | null;
   slippage_cost: string | null;
   realized_pnl: string | null;
+  /** How the fill came about: synthetic | paper_on_real_market | live. */
+  provenance: string | null;
 }
 
 export interface OrderOut {
   id: string;
   account_id: string;
   client_order_id: string | null;
+  /** paper | paper_live | live */
+  execution_mode?: string | null;
   /** 策略归属（spec order-execution「Strategy order attribution」）。
    *  手动单为 null；`?strategy_run_id=` 就是这个字段做过滤键。 */
   strategy_run_id: string | null;

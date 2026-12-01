@@ -75,6 +75,8 @@ def is_known_symbol(symbol: str) -> bool:
 
 
 class SimulatedMarketDataProvider(MarketDataProvider):
+    is_simulated = True
+
     """Returns a stable, deterministic quote per symbol (no external feed).
 
     The base price is derived from the symbol so tests are reproducible; bid/ask

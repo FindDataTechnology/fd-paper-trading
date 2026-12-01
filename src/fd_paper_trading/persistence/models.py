@@ -244,6 +244,8 @@ class Order(Base):
         ForeignKey("strategy_runs.id", ondelete="SET NULL"), nullable=True, index=True
     )
     client_order_id: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)
+    #: "paper" (default) | "paper_live" | "live". Snapshotted per order.
+    execution_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
     instrument_id: Mapped[str] = mapped_column(String(80), index=True)  # e.g. "AAPL.NASDAQ"
     symbol: Mapped[str] = mapped_column(String(40), index=True)
     # Snapshotted at placement: a reference reclassification must not rewrite
@@ -299,6 +301,8 @@ class Fill(Base):
     #: 保本平仓"，而它可能实现了一大笔。回填只能靠重放成本基础（第二套口径），刻意
     #: 不做；端点改为统计窗口内的 ``NULL`` 笔数并如实报出（spec: 日界那条的末句）。
     realized_pnl: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    #: "synthetic" | "paper_on_real_market" | "live". NULL = row predates it.
+    provenance: Mapped[str | None] = mapped_column(String(32), nullable=True)
     #: Per-fill cost breakdown (change paper-fees-and-t1-settlement). All nullable
     #: with NULL meaning "this fill predates the columns" — the same discipline as
     #: ``realized_pnl``: filling history with 0 would claim "this trade paid no

@@ -54,6 +54,13 @@ async def place_order(
     if account is None:
         raise APIError("not_found", "Account not found", 404)
     if payload.execution_mode == "live":
+        settings = getattr(request.app.state, "settings", None)
+        if getattr(settings, "live_kill_switch", False):
+            raise APIError(
+                "live_kill_switched",
+                "Global live kill-switch is engaged",
+                400,
+            )
         try:
             assert_live_allowed(account)
         except LiveGateError as exc:
@@ -76,6 +83,7 @@ async def place_order(
             payload.limit_price,
             payload.client_order_id,
             stop_price=payload.stop_price,
+            execution_mode=payload.execution_mode,
         )
     except OrderRejected as exc:
         status_code = 429 if exc.code == "rate_limited" else 400
@@ -141,6 +149,13 @@ async def modify_order(
     if account is None:
         raise APIError("not_found", "Account not found", 404)
     if payload.execution_mode == "live":
+        settings = getattr(request.app.state, "settings", None)
+        if getattr(settings, "live_kill_switch", False):
+            raise APIError(
+                "live_kill_switched",
+                "Global live kill-switch is engaged",
+                400,
+            )
         try:
             assert_live_allowed(account)
         except LiveGateError as exc:

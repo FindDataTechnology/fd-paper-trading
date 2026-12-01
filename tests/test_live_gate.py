@@ -85,3 +85,44 @@ async def test_paper_orders_unaffected_and_kill_switch_disables(
 
     r = await client.delete(f"/api/v1/accounts/{aid}/live", headers=h)
     assert r.status_code == 200 and r.json()["enabled"] is False
+
+
+async def test_paper_live_requires_real_provider(client, auth_headers, create_account):
+    h = await auth_headers("live7@example.com")
+    aid = (await create_account(h, starting_balance=Decimal("100000"))).json()["id"]
+    r = await client.post("/api/v1/orders", json={
+        "account_id": aid, "symbol": "AAPL", "side": "BUY",
+        "order_type": "MARKET", "quantity": "1", "execution_mode": "paper_live",
+    }, headers=h)
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "paper_live_requires_real_data"
+
+
+async def test_paper_fill_records_synthetic_provenance(
+    client, auth_headers, create_account, place_order
+):
+    h = await auth_headers("live8@example.com")
+    aid = (await create_account(h, starting_balance=Decimal("100000"))).json()["id"]
+    r = await place_order(h, aid, symbol="AAPL", quantity="1")
+    body = r.json()
+    assert body["execution_mode"] == "paper"
+    assert body["fills"][0]["provenance"] == "synthetic"
+
+
+async def test_global_kill_switch_refuses_live_orders(
+    app, client, auth_headers, create_account
+):
+    h = await auth_headers("live9@example.com")
+    aid = (await create_account(h, starting_balance=Decimal("100000"))).json()["id"]
+    await client.put(f"/api/v1/accounts/{aid}/live", json={
+        "enabled": True, "venue": "BINANCE", "environment": "testnet",
+        "credential_ref": "k8s:x",
+    }, headers=h)
+    app.state.settings.live_kill_switch = True
+    r = await client.post("/api/v1/orders", json={
+        "account_id": aid, "symbol": "AAPL", "side": "BUY",
+        "order_type": "MARKET", "quantity": "1", "execution_mode": "live",
+    }, headers=h)
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "live_kill_switched"
+    app.state.settings.live_kill_switch = False
