@@ -37,7 +37,7 @@ dependencies = [
     # MARKET_DATA_SOURCE_ID 解析靠它，低于此版本的镜像启动即崩（2026-11-23 实撞：
     # lock 被降到 0.5.40 后 CrashLoopBackOff）。下限必须钉在 0.5.60，不是 0.5.40。
     "fd-open-data-mcp[data]>=0.5.60",
-    "fd-open-data-protocol>=0.5.5",
+    "fd-open-data-protocol>=0.5.6",
 ]
 
 # 实盘运行时的唯一归属（live-execution 规格）。**不进基座依赖**：定价路径
