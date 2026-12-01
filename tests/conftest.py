@@ -316,7 +316,7 @@ def compute_plane_server():
 
     proc = subprocess.Popen(
         [str(python), "-m", "fd_quant.compute.server", "--http", str(port)],
-        cwd=str(candidate), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        cwd=str(candidate), stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
     )
     url = f"http://127.0.0.1:{port}/mcp"
     deadline = time.time() + 30
@@ -389,7 +389,7 @@ def _compute_plane_for_backtests(request):
 
     proc = subprocess.Popen(
         [str(python), "-m", "fd_quant.compute.server", "--http", str(port)],
-        cwd=str(candidate), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        cwd=str(candidate), stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
     )
     deadline = time.time() + 30
     ready = False
