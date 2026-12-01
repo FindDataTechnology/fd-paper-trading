@@ -4,7 +4,7 @@ import { useSelectedSymbol } from "../../store/selectedSymbol";
 import { mid, price } from "../../lib/format";
 import SymbolPicker from "../SymbolPicker";
 
-const WATCHLIST_SYMBOLS = ["AAPL", "TSLA", "NVDA", "SPY", "QQQ"];
+const WATCHLIST_SYMBOLS = ["AAPL", "TSLA", "NVDA", "SPY", "QQQ", "BTC-USD", "ETH-USD"];
 
 export default function WatchTab({ onPickSymbol }: { onPickSymbol: () => void }) {
   const subscribe = useRealtime((s) => s.subscribe);

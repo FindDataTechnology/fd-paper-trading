@@ -3,7 +3,7 @@ import { useRealtime } from "../realtime/useRealtime";
 import { useSelectedSymbol } from "../store/selectedSymbol";
 import { mid, price } from "../lib/format";
 
-const WATCHLIST_SYMBOLS = ["AAPL", "TSLA", "NVDA", "SPY", "QQQ"];
+const WATCHLIST_SYMBOLS = ["AAPL", "TSLA", "NVDA", "SPY", "QQQ", "BTC-USD", "ETH-USD"];
 
 export default function Watchlist() {
   const subscribe = useRealtime((s) => s.subscribe);

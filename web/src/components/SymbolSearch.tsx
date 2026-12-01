@@ -7,6 +7,7 @@ import { useRealtime } from "../realtime/useRealtime";
 export default function SymbolSearch() {
   const [q, setQ] = useState("");
   const [debounced, setDebounced] = useState("");
+  const [assetClass, setAssetClass] = useState("");
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const blurTimer = useRef<number | null>(null);
@@ -17,7 +18,7 @@ export default function SymbolSearch() {
     return () => window.clearTimeout(t);
   }, [q]);
 
-  const { data: results, isFetching } = useInstruments(debounced);
+  const { data: results, isFetching } = useInstruments(debounced, assetClass);
   const quotes = useRealtime((s) => s.quotes);
   const show = open && debounced.trim().length >= 2;
 
@@ -30,19 +31,32 @@ export default function SymbolSearch() {
 
   return (
     <div style={{ position: "relative" }}>
-      <input
-        style={{ width: "100%" }}
-        placeholder="Search symbol…"
-        value={q}
-        onChange={(e) => {
-          setQ(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => {
-          blurTimer.current = window.setTimeout(() => setOpen(false), 150);
-        }}
-      />
+      <div className="row gap8">
+        <input
+          style={{ flex: 1 }}
+          placeholder="Search symbol…"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => {
+            blurTimer.current = window.setTimeout(() => setOpen(false), 150);
+          }}
+        />
+        <select
+          aria-label="Asset class filter"
+          value={assetClass}
+          onChange={(e) => setAssetClass(e.target.value)}
+          title="Asset class"
+        >
+          <option value="">All assets</option>
+          <option value="cn_equity">CN equity</option>
+          <option value="us_equity">US equity</option>
+          <option value="crypto_spot">Crypto</option>
+        </select>
+      </div>
       {show && (
         <div
           className="card"
@@ -83,7 +97,11 @@ export default function SymbolSearch() {
                 }}
               >
                 <span>
-                  <strong>{r.symbol}</strong> <span className="muted">{r.name}</span>
+                  <strong>{r.symbol}</strong>{" "}
+                  <span className="muted">{r.name}</span>{" "}
+                  <span className="muted" style={{ fontSize: 11 }}>
+                    {r.asset_class}
+                  </span>
                 </span>
                 {quote && (
                   <span className="muted" style={{ fontSize: 12 }}>

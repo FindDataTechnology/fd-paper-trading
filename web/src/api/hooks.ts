@@ -31,7 +31,8 @@ export const qk = {
   orders: (accountId: string, status?: string) =>
     ["orders", accountId, status ?? "all"] as const,
   order: (id: string) => ["order", id] as const,
-  search: (q: string) => ["instruments", q] as const,
+  search: (q: string, assetClass?: string) =>
+    ["instruments", q, assetClass ?? "all"] as const,
   bars: (symbol: string, tf: string) => ["bars", symbol, tf] as const,
   capabilities: ["market-capabilities"] as const,
   strategies: ["strategies"] as const,
@@ -96,12 +97,14 @@ export function useOrder(id: string | null) {
   });
 }
 
-export function useInstruments(q: string) {
+export function useInstruments(q: string, assetClass?: string) {
   return useQuery({
-    queryKey: qk.search(q),
+    queryKey: qk.search(q, assetClass),
     queryFn: () =>
       api
-        .get<InstrumentSearchResult[]>("/instruments/search", { params: { q } })
+        .get<InstrumentSearchResult[]>("/instruments/search", {
+          params: assetClass ? { q, asset_class: assetClass } : { q },
+        })
         .then((r) => r.data),
     enabled: q.trim().length >= 2,
   });
