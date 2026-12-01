@@ -826,15 +826,15 @@ data = [
 
 [[package]]
 name = "fd-open-data-protocol"
-version = "0.4.0"
+version = "0.5.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f0/e6/870d31c3c1e807e5d2befd7f777f2ff95af900285435b9f4434666bc2351/fd_open_data_protocol-0.4.0.tar.gz", hash = "sha256:8759d04f95b7eb665a92dbb4297c83ebfc3b830af5580ef66971b225ea9903ce", size = 68567, upload-time = "2026-11-23T08:50:03.649Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/21/bf/90f0a4f49cbd8702c7f250c23f2e876595837623e2364024b23cb12e8434/fd_open_data_protocol-0.5.6.tar.gz", hash = "sha256:a9411c144623d690dde834993ca597a148f9ae6423df50537f9a4cb72fc65cf5", size = 90326, upload-time = "2026-12-01T16:12:17.782Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/65/7b/356954866deee480901150c9ec5e704cc18be8f8b01e49ba06f5c6b26360/fd_open_data_protocol-0.4.0-py3-none-any.whl", hash = "sha256:ee1d91b28376816ae539f53481e9b4be9f8da9ef9da12edbd6db1b9aef23a802", size = 60212, upload-time = "2026-11-23T08:50:02.203Z" },
+    { url = "https://files.pythonhosted.org/packages/eb/54/1553ec9863f0690f101f87bf968e30cc8798fb32ca356dfbe952052b56f7/fd_open_data_protocol-0.5.6-py3-none-any.whl", hash = "sha256:fd228d748980f80d0526c0d6b2876c6f9ba6e6d4cdce6292333a100d4eae0880", size = 79282, upload-time = "2026-12-01T16:12:16.304Z" },
 ]
 
 [[package]]
@@ -884,7 +884,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "fastmcp", specifier = ">=4.2.4,<5" },
     { name = "fd-open-data-mcp", extras = ["data"], specifier = ">=0.5.60" },
-    { name = "fd-open-data-protocol", specifier = ">=0.4.0" },
+    { name = "fd-open-data-protocol", specifier = ">=0.5.5" },
     { name = "greenlet", specifier = ">=3.0" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "nautilus-trader", marker = "extra == 'live'", specifier = "==1.231.0" },
