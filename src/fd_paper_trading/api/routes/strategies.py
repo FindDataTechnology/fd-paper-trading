@@ -146,6 +146,8 @@ def _strategy_out(strategy: Strategy) -> dict:
 def _price_world(app) -> str | None:
     """The configured market-data source id, or None when unset (simulated)."""
     settings = getattr(app.state, "settings", None)
+    if getattr(settings, "fd_open_data_mcp_url", ""):
+        return "fd-open-data-mcp"
     return getattr(settings, "market_data_source_id", None) or None
 
 

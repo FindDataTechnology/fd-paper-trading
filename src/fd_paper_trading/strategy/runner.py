@@ -391,6 +391,8 @@ class PaperRunSupervisor:
     def _price_world(self) -> str | None:
         """Configured market-data source id, or None (simulated / undeclared)."""
         settings = getattr(self.app.state, "settings", None)
+        if getattr(settings, "fd_open_data_mcp_url", ""):
+            return "fd-open-data-mcp"
         return getattr(settings, "market_data_source_id", None) or None
 
     # ---- management (called by routes / lifespan) ----
