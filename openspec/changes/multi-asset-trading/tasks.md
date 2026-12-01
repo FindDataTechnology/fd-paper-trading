@@ -48,7 +48,7 @@
 ## 7. Live execution runtime (Nautilus, gated)
 
 - [ ] 7.1 Implement `fd_paper_trading/live/` with `LiveNode.builder(...)`, a `FdLiveDataClient` publishing `QuoteTick`/`Bar` from the service's providers, and the sandbox execution client for paper-on-real-venue; verify a paper-on-real-venue run produces simulated fills and sends nothing to an exchange
-- [ ] 7.2 Record provenance distinguishing synthetic paper, paper-on-real-venue and real fills; verify a fill from each mode is labelled correctly
+- [x] 7.2 Record provenance distinguishing synthetic paper, paper-on-real-venue and real fills; verify a fill from each mode is labelled correctly
 - [x] 7.3 Implement the per-account live gate with per-account credentials, off by default, testnet-first; verify default-off, missing-credentials rejection, and that credentials never appear in responses/logs/fill records
 - [ ] 7.4 Implement startup reconciliation and the account/global kill-switch; verify a forced mismatch holds live trading, and kill-switch halts new live orders and cancels resting ones while paper is unaffected
 - [ ] 7.5 Implement stable client order identity for retries and strategy attribution on live fills; verify a retried submission yields one venue order in a testnet run
