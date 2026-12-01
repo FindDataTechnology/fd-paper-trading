@@ -43,6 +43,20 @@ TOKEN_ENV = "FD_QUANT_COMPUTE_TOKEN"
 
 DEFAULT_TIMEOUT = 15.0
 
+#: 每次调用计算面的超时；可经环境变量覆盖。CI 的慢机上一次冷启动的计算面
+#: 工具调用（numpy/scipy 首次导入）会超过 15s，测试据此调高，生产保持默认。
+TIMEOUT_ENV = "FD_QUANT_COMPUTE_TIMEOUT"
+
+
+def _default_timeout() -> float:
+    raw = os.environ.get(TIMEOUT_ENV)
+    if not raw:
+        return DEFAULT_TIMEOUT
+    try:
+        return float(raw)
+    except ValueError:
+        return DEFAULT_TIMEOUT
+
 PROTOCOL_VERSION = "2024-11-05"
 
 
@@ -91,7 +105,7 @@ def call_tool(
     arguments: Mapping[str, Any],
     *,
     base_url: Optional[str] = None,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout: Optional[float] = None,
     transport: Optional[httpx.BaseTransport] = None,
     extra_headers: Optional[Mapping[str, str]] = None,
 ) -> dict:
@@ -103,6 +117,8 @@ def call_tool(
     必复制它——协议实现只有这一份。
     """
     url = base_url or endpoint()
+    if timeout is None:
+        timeout = _default_timeout()
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",

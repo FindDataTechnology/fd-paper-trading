@@ -338,6 +338,7 @@ def compute_plane_server():
     _warm_compute_plane(url, proc)
     previous = os.environ.get("FD_QUANT_COMPUTE_ENDPOINT")
     os.environ["FD_QUANT_COMPUTE_ENDPOINT"] = url
+    os.environ.setdefault("FD_QUANT_COMPUTE_TIMEOUT", "60")
     try:
         yield url
     finally:
@@ -410,6 +411,7 @@ def _compute_plane_for_backtests(request):
     _warm_compute_plane(url, proc)
     previous = os.environ.get("FD_QUANT_COMPUTE_ENDPOINT")
     os.environ["FD_QUANT_COMPUTE_ENDPOINT"] = url
+    os.environ.setdefault("FD_QUANT_COMPUTE_TIMEOUT", "60")
     try:
         yield url
     finally:
