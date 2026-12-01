@@ -52,7 +52,7 @@ from ...strategy import (
     validate_spec,
 )
 from ...strategy.risk_overlay import RiskConfig
-from ...strategy.simulation_profile import build_profile
+from ...strategy.simulation_profile import build_profile, simulation_terms
 from ...strategy.run_comparison import compare_runs, run_window
 from ...strategy.benchmarks import (
     DEFAULT_BENCHMARKS,
@@ -394,8 +394,11 @@ async def _replay_single_symbol(app, run, spec, start: date, end: date, costs=No
     # 装载后断言（design D3 的第一处）：整体数据不得超出窗口末端。
     _assert_no_lookahead([_bar_date(b).isoformat() for b in bars],
                          end.isoformat(), where=f"symbol {spec.symbol}")
+    provider = getattr(app.state, "market_data_provider", None)
+    inst = provider.get_instrument(spec.symbol) if provider else None
+    settlement, _lot = simulation_terms(inst)
     return await replay(bars, evaluator, Decimal(run.params["initial_cash"]), costs,
-                        risk=risk)
+                        risk=risk, settlement_rule=settlement)
 
 
 async def _replay_universe(app, spec, start: date, end: date, initial_cash: Decimal,
@@ -755,10 +758,17 @@ async def start_backtest(
     # simulation profile (change add-paper-run-metrics): pinned at creation so a
     # later default change can't retroactively claim this run used other rules.
     # cost=None is recorded as "mode: none" (modelled-and-zero), not as missing.
+    _symbol = strategy.spec.get("symbol") if isinstance(strategy.spec, dict) else None
+    _inst = (
+        request.app.state.market_data_provider.get_instrument(_symbol)
+        if _symbol and getattr(request.app.state, "market_data_provider", None)
+        else None
+    )
+    _settlement, _lot = simulation_terms(_inst)
     params["simulation_profile"] = build_profile(
         cost_model=payload.cost_model,
-        settlement="T+1",
-        lot="whole_share",
+        settlement=_settlement,
+        lot=_lot,
         price_world=_price_world(request.app),
     )
     if payload.cost_model is not None:
@@ -984,12 +994,19 @@ async def start_paper_run(
     # (commission + stamp tax; slippage 0), so the profile is read FROM that
     # service rather than restated — a profile that disagrees with what actually
     # charged would be worse than none.
+    _sym = params.get("symbol") or (params.get("universe") or [None])[0]
+    _inst = (
+        request.app.state.market_data_provider.get_instrument(_sym)
+        if _sym and getattr(request.app.state, "market_data_provider", None)
+        else None
+    )
+    _settlement, _lot = simulation_terms(_inst)
     params["simulation_profile"] = build_profile(
         cost_model=getattr(
             getattr(request.app.state, "execution_service", None), "cost_model", None
         ),
-        settlement="T+1",
-        lot="whole_share",
+        settlement=_settlement,
+        lot=_lot,
         price_world=_price_world(request.app),
     )
     run = await StrategyRunRepository(session).create(

@@ -25,6 +25,16 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional
 
 
+def simulation_terms(instrument) -> tuple[str, str]:
+    """(settlement, lot) for an instrument; defaults to equity T+1/whole share."""
+    if instrument is None:
+        return "T+1", "whole_share"
+    from decimal import Decimal
+
+    lot = "fractional" if instrument.size_increment < Decimal("1") else "whole_share"
+    return instrument.settlement_rule.value, lot
+
+
 def build_profile(
     *,
     cost_model: Any | None,

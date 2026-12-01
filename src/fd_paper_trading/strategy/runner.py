@@ -377,6 +377,16 @@ class PaperRunSupervisor:
         # two. Never allowed below a few polls, so a slow tick cannot lose it.
         self.lease_seconds = max(3 * self.poll_seconds, 60.0)
 
+    def _simulation_terms(self, strategy) -> dict:
+        from .simulation_profile import simulation_terms
+
+        spec = strategy.spec if isinstance(strategy.spec, dict) else {}
+        symbol = spec.get("symbol") or (spec.get("universe") or [None])[0]
+        provider = getattr(self.app.state, "market_data_provider", None)
+        inst = provider.get_instrument(symbol) if (provider and symbol) else None
+        settlement, lot = simulation_terms(inst)
+        return {"settlement": settlement, "lot": lot}
+
     def _price_world(self) -> str | None:
         """Configured market-data source id, or None (simulated / undeclared)."""
         settings = getattr(self.app.state, "settings", None)
@@ -748,8 +758,7 @@ class PaperRunSupervisor:
                             getattr(self.app.state, "execution_service", None),
                             "cost_model", None,
                         ),
-                        settlement="T+1",
-                        lot="whole_share",
+                        **self._simulation_terms(strategy),
                         price_world=self._price_world(),
                     ),
                 }

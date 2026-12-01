@@ -84,6 +84,8 @@ class _Portfolio:
     #: A daily bar is one trading day, so T+1 means these cannot be sold until the
     #: next bar. Reset at the start of each bar.
     bought_today: Decimal = Decimal(0)
+    #: Settlement rule for this replay: "T+1" (equity) or "T+0" (crypto).
+    settlement_rule: str = "T+1"
     _trip_realized: Decimal = field(default=Decimal(0))
 
     def apply(self, signed_qty: Decimal, price: Decimal) -> None:
@@ -152,7 +154,7 @@ def _apply_signal(
         # (mirroring the live ledger's signed position), and T+1 has nothing to
         # say about that. So clamp only the same-day-bought portion of an
         # existing long, never a from-flat short.
-        if portfolio.position > 0:
+        if portfolio.position > 0 and portfolio.settlement_rule == "T+1":
             sellable = portfolio.position - portfolio.bought_today
             qty = signal.quantity if signal.quantity <= sellable else sellable
             if qty <= 0:
@@ -243,6 +245,7 @@ async def replay(
     costs: CostModel | None = None,
     measure_from: int = 0,
     risk: RiskConfig | None = None,
+    settlement_rule: str = "T+1",
 ) -> BacktestResult:
     """Replay bars through the evaluator; return stats + per-bar equity.
 
@@ -270,7 +273,7 @@ async def replay(
         )
     model = costs or CostModel()
     totals = CostTotals()
-    portfolio = _Portfolio(cash=initial_cash)
+    portfolio = _Portfolio(cash=initial_cash, settlement_rule=settlement_rule)
     curve: list[tuple[date, Decimal]] = []
     equity: list[Decimal] = []
     #: Equity at the measurement boundary — the baseline the measured returns are
