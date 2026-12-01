@@ -75,6 +75,8 @@ export interface OrderOut {
   updated_at: string;
   /** 止损被触发的时刻；未触发为 null。 */
   triggered_at: string | null;
+  /** 仅 `PATCH /orders/{id}` 的响应带：被本单替换的原单 id；其余响应无此字段。 */
+  replaces_order_id?: string | null;
   fills: FillOut[];
 }
 
