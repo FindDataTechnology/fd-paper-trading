@@ -47,7 +47,7 @@ from .contracts import BarEvaluator, EvaluationError
 from .codegen import SAFE_BUILTINS, validate_source_strict
 from .ctx import StrategyContext, SymbolSeries, WeightContext
 
-_WALL_CLOCK_TIMEOUT = 15.0  # seconds; > CPU rlimit so rlimit fires first on hangs
+_WALL_CLOCK_TIMEOUT = 30.0  # > CPU rlimit (10s) so the rlimit fires first on a spin; 15s proved too tight for a cold subprocess import under cluster CPU contention (2026-12-02: two real runs failed)
 _AS_LIMIT = 256 * 1024 * 1024  # 256 MB
 
 

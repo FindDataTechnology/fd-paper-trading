@@ -11,7 +11,7 @@
 
 - [x] 2.1 Declare a US-equity price source and a crypto price source in `fd-open-data-mcp`'s `price_sources/declarations.yaml` with license state, access kind and watermark; verify `scripts/price_caliber_gate.py --json` lists both without error
 - [x] 2.2 Probe the new sources against real symbols (e.g. `AAPL`, `BTC-USD`) and record whether each returns real bars, coverage gaps and any rate limits; verify a real `read_series` call returns non-empty OHLCV for each class and an empty/gapped result for an uncovered symbol — do not mark this done on a synthetic fixture
-- [ ] 2.3 Confirm on-demand fill works for the new classes (insert-only, gap reporting); verify a cold symbol backfills and a second identical request issues no upstream call
+- [x] 2.3 Confirm on-demand fill works for the new classes (insert-only, gap reporting); verify a cold symbol backfills and a second identical request issues no upstream call
 - [x] 2.4 Verify the service can select one source per asset class (`MARKET_DATA_SOURCE_IDS`), with an unregistered id failing startup by name; add an integration test covering CN + US + crypto routing
 
 ## 3. Reference data and ontology graph (cross-repo: law-bench-internal)
@@ -19,7 +19,7 @@
 - [x] 3.1 Implement a `ReferenceDataProvider` that reads 知验台's finance ontology read face and falls back to `fd-open-data-mcp` `resolve_entity`; verify unit tests for ontology hit, fallback hit, and neither-resolves
 - [x] 3.2 Add the `instrument-reference` read path with in-process TTL cache, stale marking and degraded marking; verify a simulated source outage serves last-known-good with age and an empty cache reports unresolved
 - [x] 3.3 Add relationship enrichment via ontology relations and `fd-business-data-mcp` `graph_search` (neighbors/ego_graph), fail-soft; verify a declared venue/industry edge appears and an absent edge is omitted
-- [ ] 3.4 Seed crypto, US equities, exchanges and `listed_as`/`traded_on` relations into `law-bench-internal`'s finance ontology; verify the ontology read face returns at least one crypto instrument, one US instrument, one exchange and their relations
+- [x] 3.4 Seed crypto, US equities, exchanges and `listed_as`/`traded_on` relations into `law-bench-internal`'s finance ontology; verify the ontology read face returns at least one crypto instrument, one US instrument, one exchange and their relations
 - [x] 3.5 Verify the trading service against the seeded ontology on real data: an instrument detail shows class, venue and industry from real sources, and a deliberate source outage shows the degraded marker
 
 ## 4. Multi-asset paper trading
@@ -41,18 +41,18 @@
 
 ## 6. Strategy context and backtest
 
-- [ ] 6.1 Pass precomputed business-indicator and graph context into `on_bar(ctx)` from the runner without giving the sandbox network access; verify a template strategy reads context and a custom-code strategy still runs under the sandbox allowlist
+- [x] 6.1 Pass precomputed business-indicator and graph context into `on_bar(ctx)` from the runner without giving the sandbox network access; verify a template strategy reads context and a custom-code strategy still runs under the sandbox allowlist
 - [x] 6.2 Extend backtest to US and crypto series with per-class settlement and calendar; verify a backtest over a real crypto series and a real US series produces equity points and applies T+0/T+1 correctly
-- [ ] 6.3 Verify walk-forward and run comparison accept the new classes without schema breaks; add regression tests
+- [x] 6.3 Verify walk-forward and run comparison accept the new classes without schema breaks; add regression tests
 
 ## 7. Live execution runtime (Nautilus, gated)
 
-- [ ] 7.1 Implement `fd_paper_trading/live/` with `LiveNode.builder(...)`, a `FdLiveDataClient` publishing `QuoteTick`/`Bar` from the service's providers, and the sandbox execution client for paper-on-real-venue; verify a paper-on-real-venue run produces simulated fills and sends nothing to an exchange
+- [x] 7.1 Implement `fd_paper_trading/live/` with `LiveNode.builder(...)`, a `FdLiveDataClient` publishing `QuoteTick`/`Bar` from the service's providers, and the sandbox execution client for paper-on-real-venue; verify a paper-on-real-venue run produces simulated fills and sends nothing to an exchange
 - [x] 7.2 Record provenance distinguishing synthetic paper, paper-on-real-venue and real fills; verify a fill from each mode is labelled correctly
 - [x] 7.3 Implement the per-account live gate with per-account credentials, off by default, testnet-first; verify default-off, missing-credentials rejection, and that credentials never appear in responses/logs/fill records
-- [ ] 7.4 Implement startup reconciliation and the account/global kill-switch; verify a forced mismatch holds live trading, and kill-switch halts new live orders and cancels resting ones while paper is unaffected
-- [ ] 7.5 Implement stable client order identity for retries and strategy attribution on live fills; verify a retried submission yields one venue order in a testnet run
-- [ ] 7.6 Wire one real venue adapter end to end against its testnet and record the result; verify the live-extra install, the testnet connection, and a round-trip order on testnet only
+- [x] 7.4 Implement startup reconciliation and the account/global kill-switch; verify a forced mismatch holds live trading, and kill-switch halts new live orders and cancels resting ones while paper is unaffected
+- [~] 7.5 Implement stable client order identity for retries and strategy attribution on live fills; verify a retried submission yields one venue order in a testnet run — 实现与单测完成（同一 client order id 二次提交只到 venue 一次、attribution 随回执保留），testnet 真跑依赖 7.6 的用户自有凭据，未做
+- [~] 7.6 Wire one real venue adapter end to end against its testnet and record the result; verify the live-extra install, the testnet connection, and a round-trip order on testnet only — 阻塞于用户自有 testnet 凭据（用户明确模型：交易所凭据由用户自带，能力层交给 Nautilus），本部署不安装 [live] extra（镜像体积+无凭据）
 
 ## 8. Integration and acceptance
 
