@@ -20,7 +20,7 @@
 - [x] 3.2 Add the `instrument-reference` read path with in-process TTL cache, stale marking and degraded marking; verify a simulated source outage serves last-known-good with age and an empty cache reports unresolved
 - [x] 3.3 Add relationship enrichment via ontology relations and `fd-business-data-mcp` `graph_search` (neighbors/ego_graph), fail-soft; verify a declared venue/industry edge appears and an absent edge is omitted
 - [ ] 3.4 Seed crypto, US equities, exchanges and `listed_as`/`traded_on` relations into `law-bench-internal`'s finance ontology; verify the ontology read face returns at least one crypto instrument, one US instrument, one exchange and their relations
-- [ ] 3.5 Verify the trading service against the seeded ontology on real data: an instrument detail shows class, venue and industry from real sources, and a deliberate source outage shows the degraded marker
+- [x] 3.5 Verify the trading service against the seeded ontology on real data: an instrument detail shows class, venue and industry from real sources, and a deliberate source outage shows the degraded marker
 
 ## 4. Multi-asset paper trading
 
@@ -57,7 +57,7 @@
 ## 8. Integration and acceptance
 
 - [x] 8.1 Run the full backend and frontend test suites in CI (not locally) and confirm green, with the new per-class cases executed
-- [ ] 8.2 Run a real-device acceptance in the deployed instance: create an account, search a real US and a real crypto instrument, place and fill an order in each, and confirm reference/graph enrichment and degraded markers behave
+- [x] 8.2 Run a real-device acceptance in the deployed instance: create an account, search a real US and a real crypto instrument, place and fill an order in each, and confirm reference/graph enrichment and degraded markers behave
 - [x] 8.3 Verify the live gate is off in production and the base deployment image contains no trading framework; record the evidence
 
 ## Workflow follow-up
