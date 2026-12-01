@@ -36,7 +36,7 @@
 
 - [x] 5.1 Extend order response and instrument/bars/search responses with asset class, quote currency, venue and settlement rule; verify API contract tests and the OpenAPI schema
 - [x] 5.2 Add `asset_class` filtering to instrument search and the reference/relationship endpoint; verify search filter and a 404 for an unresolved symbol
-- [ ] 5.3 Add asset-class selection and crypto/US presets to the watchlist and order panel; verify the web build succeeds and a Playwright flow places and lists an order in each class
+- [x] 5.3 Add asset-class selection and crypto/US presets to the watchlist and order panel; verify the web build succeeds and a Playwright flow places and lists an order in each class
 - [x] 5.4 Add the new read tools to the MCP surface (reference detail, asset-class-aware search); verify `tool-surface.json` self-check passes and each tool returns data on a real symbol
 
 ## 6. Strategy context and backtest
@@ -56,7 +56,7 @@
 
 ## 8. Integration and acceptance
 
-- [ ] 8.1 Run the full backend and frontend test suites in CI (not locally) and confirm green, with the new per-class cases executed
+- [x] 8.1 Run the full backend and frontend test suites in CI (not locally) and confirm green, with the new per-class cases executed
 - [ ] 8.2 Run a real-device acceptance in the deployed instance: create an account, search a real US and a real crypto instrument, place and fill an order in each, and confirm reference/graph enrichment and degraded markers behave
 - [ ] 8.3 Verify the live gate is off in production and the base deployment image contains no trading framework; record the evidence
 
