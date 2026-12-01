@@ -557,10 +557,13 @@ async def _run_walkforward(app, run, spec, start, end, initial_cash, cost_model,
                                  run.params.get("benchmarks"))
         return wf_result.equity_points
 
+    _get_instrument = getattr(app.state.market_data_provider, "get_instrument", None)
+    inst = _get_instrument(axis_symbol) if _get_instrument else None
+    settlement, _lot = simulation_terms(inst)
     result = await run_walk_forward(
         spec, bars, initial_cash,
         train_window=wf["train_window"], test_window=wf["test_window"],
-        step=wf["step"], costs=cost_model,
+        step=wf["step"], costs=cost_model, settlement_rule=settlement,
     )
     run.walkforward_windows = [w.to_dict() for w in result.windows]
     run.stats = result.combined_stats

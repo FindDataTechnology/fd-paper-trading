@@ -75,6 +75,7 @@ async def run_walk_forward(
     test_window: int,
     step: Optional[int] = None,
     costs: Optional[CostModel] = None,
+    settlement_rule: str = "T+1",
 ) -> WalkForwardResult:
     """Split the window via the compute plane, replay each test segment.
 
@@ -135,7 +136,8 @@ async def run_walk_forward(
             )
         evaluator = build_evaluator(spec)
         result: BacktestResult = await replay(
-            segment, evaluator, running_cash, costs, measure_from=measure_from
+            segment, evaluator, running_cash, costs, measure_from=measure_from,
+            settlement_rule=settlement_rule,
         )
         results.append(WindowResult(
             window=i, train_start=trs, train_end=tre, test_start=ts, test_end=te,

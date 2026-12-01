@@ -68,3 +68,7 @@ class LiveExecutionOut(BaseModel):
     #: Whether a credential reference is configured. The reference/value itself
     #: is never returned.
     credentials_configured: bool = False
+    #: Set when reconciliation disagrees with the venue; live routing refuses
+    #: until a clean reconciliation clears it.
+    held: bool = False
+    held_reason: str = ""

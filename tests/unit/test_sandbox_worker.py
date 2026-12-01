@@ -207,3 +207,39 @@ def test_build_weight_evaluator_is_none_for_static_and_wired_for_source():
     evaluate = build_weight_evaluator(coded)
     assert callable(evaluate)
     assert evaluate(_wctx({"A": [_day(1, 10.0)], "B": [_day(1, 10.0)]})) == {"A": 0.5}
+
+
+@pytest.mark.asyncio
+async def test_sandbox_reads_precomputed_context_without_network():
+    """on_bar sees the runner's plain-data context through the sandbox job."""
+    ev = _SandboxBarEvaluator(
+        "def on_bar(ctx):\n"
+        "    ref = ctx.context.get('reference') or {}\n"
+        "    if ref.get('asset_class') == 'crypto_spot':\n"
+        "        ctx.buy(0.01)\n"
+    )
+    ctx = StrategyContext(
+        [_bar(1, 60_000)], position=Decimal(0), cash=Decimal(1000),
+        context={"reference": {"symbol": "BTC-USD", "asset_class": "crypto_spot"}},
+    )
+    await ev.evaluate(ctx)
+    assert len(ctx.signals) == 1
+    assert ctx.signals[0].quantity == Decimal("0.01")
+
+
+@pytest.mark.asyncio
+async def test_template_strategy_runs_with_context_present():
+    from fd_paper_trading.strategy.backtester import build_evaluator
+    from fd_paper_trading.strategy.spec import validate_spec
+
+    spec = validate_spec({
+        "kind": "template", "template": "dca", "symbol": "BTC-USD",
+        "params": {"quantity": 0.01, "interval_bars": 1},
+    })
+    ev = build_evaluator(spec)
+    ctx = StrategyContext(
+        [_bar(1, 60_000)], position=Decimal(0), cash=Decimal(1000),
+        context={"reference": {"asset_class": "crypto_spot"}},
+    )
+    await ev.evaluate(ctx)
+    assert len(ctx.signals) == 1

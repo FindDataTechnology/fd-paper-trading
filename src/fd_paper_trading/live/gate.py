@@ -27,6 +27,8 @@ class LiveStatus:
     venue: str = ""
     environment: str = ""
     credentials_configured: bool = False
+    held: bool = False
+    held_reason: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -34,6 +36,8 @@ class LiveStatus:
             "venue": self.venue,
             "environment": self.environment,
             "credentials_configured": self.credentials_configured,
+            "held": self.held,
+            "held_reason": self.held_reason,
         }
 
 
@@ -48,6 +52,8 @@ def status(account) -> LiveStatus:
         venue=str(block.get("venue") or ""),
         environment=str(block.get("environment") or ""),
         credentials_configured=bool(block.get("credential_ref")),
+        held=bool(block.get("held")),
+        held_reason=str(block.get("held_reason") or ""),
     )
 
 
@@ -90,4 +96,7 @@ def assert_live_allowed(account) -> LiveStatus:
         raise LiveGateError("live_not_enabled", "live execution is not enabled for this account")
     if not state.credentials_configured:
         raise LiveGateError("missing_credentials", "live execution has no credential reference")
+    if state.held:
+        # A failed reconciliation holds routing until a clean one clears it.
+        raise LiveGateError("live_held", state.held_reason or "live execution is held")
     return state

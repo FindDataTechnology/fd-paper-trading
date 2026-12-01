@@ -721,6 +721,23 @@ class PaperRunSupervisor:
             await session.commit()
             return result.rowcount == 1
 
+    async def _strategy_context(self, symbol: str) -> dict:
+        """Precomputed reference/graph facts handed to ``on_bar(ctx)``.
+
+        Plain data only (asset class, venue, relationships/neighbors) — the
+        sandbox receives this dict, never a client, so a strategy cannot reach
+        the network. A missing or failing reference plane is an empty context,
+        never a skipped bar.
+        """
+        provider = getattr(self.app.state, "reference_provider", None)
+        if provider is None:
+            return {}
+        try:
+            detail = await provider.detail(symbol)
+        except Exception:  # noqa: BLE001 - context is enrichment, not a gate
+            return {}
+        return {"reference": detail} if detail else {}
+
     async def _tick_once(self, run_id: uuid.UUID) -> None:
         """Fetch bars, detect a new bar, evaluate, place signals, snapshot.
 
@@ -845,6 +862,7 @@ class PaperRunSupervisor:
             peak_value = risk_state.get("peak_value")
             peak_value = Decimal(str(peak_value)) if peak_value is not None else None
 
+            biz_ctx = await self._strategy_context(spec.symbol)
             evaluator = self._evaluators.get(run_id)
             if evaluator is None:
                 evaluator = build_evaluator(spec)
@@ -852,7 +870,8 @@ class PaperRunSupervisor:
                 # Prime over all history but the latest bar; signals discarded.
                 for i in range(len(bars) - 1):
                     prime_ctx = StrategyContext(
-                        bars[: i + 1], position=position_qty, cash=account.cash_balance
+                        bars[: i + 1], position=position_qty,
+                        cash=account.cash_balance, context=biz_ctx,
                     )
                     await evaluator.evaluate(prime_ctx)
                 start_idx = len(bars) - 1  # first live bar trades this tick
@@ -866,7 +885,8 @@ class PaperRunSupervisor:
             for i in range(start_idx, len(bars)):
                 bar = bars[i]
                 ctx = StrategyContext(
-                    bars[: i + 1], position=position_qty, cash=account.cash_balance
+                    bars[: i + 1], position=position_qty,
+                    cash=account.cash_balance, context=biz_ctx,
                 )
                 try:
                     await evaluator.evaluate(ctx)

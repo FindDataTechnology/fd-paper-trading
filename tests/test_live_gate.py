@@ -24,6 +24,7 @@ async def test_live_is_off_by_default(client, auth_headers, create_account):
     assert r.status_code == 200
     assert r.json() == {
         "enabled": False, "venue": "", "environment": "", "credentials_configured": False,
+        "held": False, "held_reason": "",
     }
 
 

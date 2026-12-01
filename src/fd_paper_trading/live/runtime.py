@@ -47,3 +47,29 @@ class NautilusLiveRuntime:
         for factory, config in exec_clients:
             builder = builder.add_exec_client(None, factory(), config)
         return builder.build()
+
+    def build_paper_on_real_venue(
+        self, venue: str, data_client_factory: Any, data_config: Any
+    ) -> Any:
+        """LiveNode over real market data with SIMULATED execution.
+
+        Nothing leaves the process: the real data client feeds quotes/bars and
+        ``add_simulated_exec_client`` fills locally, so this is the Nautilus
+        twin of the service's ``paper_live`` mode.
+        """
+        if not self.available():
+            raise LiveRuntimeUnavailable(
+                "nautilus_trader is not installed; install the `[live]` extra"
+            )
+        from nautilus_trader.common import Environment
+        from nautilus_trader.live import LiveNode
+        from nautilus_trader.model import TraderId
+
+        environment = getattr(Environment, "PAPER", Environment.LIVE)
+        builder = LiveNode.builder(
+            self.node_name, TraderId(self.trader_id), environment
+        )
+        builder = builder.add_data_client(
+            venue, data_client_factory(), data_config
+        )
+        return builder.add_simulated_exec_client(venue).build()

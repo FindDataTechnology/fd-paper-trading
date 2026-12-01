@@ -126,7 +126,8 @@ def _run_on_bar(job: dict, source: str) -> None:
         print(json.dumps({"error": on_bar}))
         return
 
-    ctx = StrategyContext(bars, position=position, cash=cash)
+    ctx = StrategyContext(bars, position=position, cash=cash,
+                          context=job.get("context") or {})
     try:
         on_bar(ctx)
     except Exception as exc:
@@ -236,6 +237,7 @@ class _SandboxBarEvaluator:
             "bars": [_bar_to_dict(b) for b in ctx._bars],
             "position": str(ctx.position),
             "cash": str(ctx.cash),
+            "context": dict(ctx.context),
         }
         result = await self._run_subprocess(job)
         if result is None:

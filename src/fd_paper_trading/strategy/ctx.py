@@ -46,12 +46,22 @@ class StrategyContext:
     fill this bar's signals may produce.
     """
 
-    def __init__(self, bars: list[Bar], position: Decimal, cash: Decimal) -> None:
+    def __init__(
+        self,
+        bars: list[Bar],
+        position: Decimal,
+        cash: Decimal,
+        context: Mapping[str, object] | None = None,
+    ) -> None:
         if not bars:
             raise ValueError("StrategyContext requires at least the current bar")
         self._bars = bars
         self.position = position
         self.cash = cash
+        # Precomputed business/graph facts for the instrument (asset class,
+        # relationships, indicators). Plain data only: the sandbox gets this
+        # dict, never a client, so ``on_bar`` cannot reach the network.
+        self.context: dict[str, object] = dict(context or {})
         self.signals: list[Signal] = []
         self._closes: list[float] | None = None
 
