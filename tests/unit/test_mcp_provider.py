@@ -129,3 +129,38 @@ def test_sse_multiline_data_is_reassembled():
     msg = McpHttpClient._parse_sse(text, 2)
     assert msg is not None
     assert msg["result"]["content"][0]["text"] == "ok"
+
+
+def test_mcp_client_rehandshakes_when_session_is_lost(monkeypatch):
+    from fd_paper_trading.marketdata.mcp_client import McpHttpClient
+
+    class Resp:
+        def __init__(self, status, text="", content=b""):
+            self.status_code = status
+            self.text = text
+            self.content = content
+            self.headers = {}
+
+        def json(self):
+            import json as _j
+
+            return _j.loads(self.text)
+
+    class FakeHttp:
+        def __init__(self):
+            self.responses = [
+                Resp(404, '{"error":"Session not found"}'),
+                Resp(200, '{"jsonrpc":"2.0","id":1,"result":{"ok":true}}', b"x"),
+            ]
+
+        def post(self, *a, **k):
+            return self.responses.pop(0)
+
+    c = McpHttpClient("http://mcp")
+    c._http = FakeHttp()
+    c._session_id = "stale"
+    reinit = []
+    monkeypatch.setattr(c, "_initialize", lambda: reinit.append(1))
+    msg = c._request({"jsonrpc": "2.0", "id": 1, "method": "tools/call"})
+    assert reinit == [1]
+    assert msg["result"] == {"ok": True}

@@ -43,7 +43,9 @@ class McpHttpClient:
             headers["Mcp-Session-Id"] = self._session_id
         return headers
 
-    def _request(self, payload: dict[str, Any]) -> dict[str, Any] | None:
+    def _request(
+        self, payload: dict[str, Any], *, _retry: bool = True
+    ) -> dict[str, Any] | None:
         import requests
 
         if self._http is None:
@@ -55,6 +57,14 @@ class McpHttpClient:
         if sid:
             self._session_id = sid
         if resp.status_code >= 400:
+            # The data service restarted under an older session id: the MCP
+            # server answers 404 "Session not found". Re-handshake once instead
+            # of failing every read until the process restarts.
+            if (_retry and resp.status_code == 404
+                    and "session" in resp.text.lower()):
+                self._session_id = None
+                self._initialize()
+                return self._request(payload, _retry=False)
             raise McpError(f"MCP HTTP {resp.status_code}: {resp.text[:300]}")
         if not resp.content:
             return None
