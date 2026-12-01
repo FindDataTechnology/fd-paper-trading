@@ -82,6 +82,10 @@ class McpMarketDataProvider(MarketDataProvider):
                     return code[: -len(suffix)]
         return code
 
+    def _display_symbol(self, code: str) -> str:
+        """Crypto is addressed as a pair (BTC-USD) so the class is unambiguous."""
+        return f"{code}-USD" if self._entity_type == "crypto" else code
+
     def get_instrument(self, symbol: str) -> Instrument | None:
         code = self._entity_code(symbol)
         if not code:
@@ -164,7 +168,7 @@ class McpMarketDataProvider(MarketDataProvider):
             seen.add(code)
             out.append(
                 InstrumentSearchResult(
-                    symbol=code,
+                    symbol=self._display_symbol(code),
                     name=str(r.get("name_en") or r.get("name_zh") or code),
                     venue=self._venue,
                     asset_class=self._asset_class.value,
@@ -174,13 +178,13 @@ class McpMarketDataProvider(MarketDataProvider):
         # An exact ticker match must win even if the vector rank missed it.
         exact = await asyncio.to_thread(
             self._call, "get_entity",
-            {"entity_type": self._entity_type, "code": needle.upper()},
+            {"entity_type": self._entity_type, "code": self._entity_code(needle)},
         )
         if isinstance(exact, dict) and exact.get("code"):
             code = str(exact["code"]).upper()
             if code not in seen:
                 out.insert(0, InstrumentSearchResult(
-                    symbol=code,
+                    symbol=self._display_symbol(code),
                     name=str(exact.get("name_en") or exact.get("name_zh") or code),
                     venue=self._venue,
                     asset_class=self._asset_class.value,

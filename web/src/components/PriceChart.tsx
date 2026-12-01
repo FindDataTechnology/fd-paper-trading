@@ -183,7 +183,7 @@ export default function PriceChart({ symbol, height = 380 }: { symbol: string; h
       </div>
       <div ref={containerRef} />
       <div className="row gap8" style={{ justifyContent: "space-between" }}>
-        <span className="badge sim">simulated data</span>
+        <span className="badge sim">paper trading</span>
         {isFetching && <span className="muted" style={{ fontSize: 12 }}>loading bars…</span>}
       </div>
     </div>

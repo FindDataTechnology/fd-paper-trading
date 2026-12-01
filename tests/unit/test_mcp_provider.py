@@ -89,7 +89,7 @@ async def test_unknown_entity_is_a_gap():
 @pytest.mark.asyncio
 async def test_search_uses_the_service_entity_list():
     hits = await _crypto().search_instruments("bit")
-    assert [h.symbol for h in hits] == ["BTC"]
+    assert [h.symbol for h in hits] == ["BTC-USD"]
     assert hits[0].asset_class == "crypto_spot"
 
 
