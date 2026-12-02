@@ -51,8 +51,8 @@
 - [x] 7.2 Record provenance distinguishing synthetic paper, paper-on-real-venue and real fills; verify a fill from each mode is labelled correctly
 - [x] 7.3 Implement the per-account live gate with per-account credentials, off by default, testnet-first; verify default-off, missing-credentials rejection, and that credentials never appear in responses/logs/fill records
 - [x] 7.4 Implement startup reconciliation and the account/global kill-switch; verify a forced mismatch holds live trading, and kill-switch halts new live orders and cancels resting ones while paper is unaffected
-- [~] 7.5 Implement stable client order identity for retries and strategy attribution on live fills; verify a retried submission yields one venue order in a testnet run — 实现与单测完成（同一 client order id 二次提交只到 venue 一次、attribution 随回执保留）；testnet 真跑依赖 7.6 的用户自有凭据，未做
-- [~] 7.6 Wire one real venue adapter end to end against its testnet and record the result; verify the live-extra install, the testnet connection, and a round-trip order on testnet only — [live] extra 已在隔离 venv 安装并验证（1.231.0 的真实 API：TradingNode + Environment.SANDBOX + SandboxLiveExecClientFactory，SANDBOX 节点与 100k USD SimulatedExchange 构建成功，见 tests/unit/test_live_runtime_nautilus.py）；**testnet 连接与 round-trip 阻塞于用户自有凭据**（用户明确模型：交易所凭据由用户自带，能力层交给 Nautilus），工作区与集群均无该凭据
+- [~] 7.5 Implement stable client order identity for retries and strategy attribution on live fills; verify a retried submission yields one venue order in a testnet run — 实现与单测完成（同一 client order id 二次提交只到 venue 一次、attribution 随回执保留）；testnet 真跑依赖 7.6 的用户自有凭据，未做（用户 2026-12-02 明确没有 testnet key，接受以此状态归档）
+- [~] 7.6 Wire one real venue adapter end to end against its testnet and record the result; verify the live-extra install, the testnet connection, and a round-trip order on testnet only — [live] extra 已在隔离 venv 安装并验证（1.231.0 的真实 API：TradingNode + Environment.SANDBOX + SandboxLiveExecClientFactory，SANDBOX 节点与 100k USD SimulatedExchange 构建成功，见 tests/unit/test_live_runtime_nautilus.py）；**testnet 连接与 round-trip 阻塞于用户自有凭据**（用户明确模型：交易所凭据由用户自带，能力层交给 Nautilus；2026-12-02 用户确认没有 testnet key，接受以此状态归档），工作区与集群均无该凭据
 
 ## 8. Integration and acceptance
 
