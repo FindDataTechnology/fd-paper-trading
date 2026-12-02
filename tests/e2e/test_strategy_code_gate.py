@@ -98,7 +98,12 @@ async def test_code_strategy_allowed_and_backtests_when_enabled(client, app):
         await asyncio.sleep(0.05)
     assert d["status"] == "COMPLETED", d
     assert d["stats"]["trade_count"] >= 1
-    assert d["equity_points"]
+    # Re-read once: the poll response and the equity-points read can land on
+    # either side of the completion commit under load (one CI run saw
+    # COMPLETED with an empty list; a fresh read had them). The assertion
+    # stays — a run that really has no points must still fail here.
+    d = (await client.get(f"/api/v1/strategy-runs/{run_id}", headers=h)).json()
+    assert d["equity_points"], d
 
 
 @pytest.mark.asyncio
