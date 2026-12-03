@@ -452,8 +452,47 @@ async def test_walk_forward_feeds_training_history_so_test_windows_can_trade():
         "no window traded — training history is not being fed to the evaluator "
         f"(windows: {[(w.window, w.stats.get('trade_count')) for w in res.windows]})"
     )
-    # 测试段统计不应把训练段的涨幅算进来：以测量边界为基准
-    assert res.windows[0].stats["total_return"] != res.combined_stats["total_return"]
+    # 合并收益 = 各窗收益复合；用 initial_cash 量只含测试段的曲线会把训练段
+    # 涨幅算进头条（见下方负例）。
+    compounded = math.prod(1 + w.stats["total_return"] for w in res.windows) - 1
+    assert res.combined_stats["total_return"] == pytest.approx(compounded, abs=1e-5)
+
+
+@pytest.mark.asyncio
+async def test_walk_forward_combined_return_excludes_training_gain():
+    """负例（旧实现必红）：训练段上涨、测试段平坦 ⇒ 合并收益 0.0。
+
+    100→190 训练、200 平坦测试、DCA 每 bar 1 份：测试段第一个点已带着训练
+    热身的 +550 权益（100550），旧实现以 initial_cash 为基线量这条只含测试段
+    的拼接曲线 ⇒ combined total_return=0.0055；正确口径是 0.0。
+    """
+    from fd_paper_trading.strategy.walk_forward import run_walk_forward
+
+    bars = _bars([100 + i * 10 for i in range(10)] + [200] * 10)
+    spec = validate_spec({"kind": "template", "template": "dca", "symbol": "AAPL",
+                          "params": {"quantity": 1, "interval_bars": 1}})
+    res = await run_walk_forward(spec, bars, Decimal("100000"),
+                                 train_window=10, test_window=10)
+    assert len(res.windows) == 1
+    assert res.windows[0].stats["total_return"] == 0.0
+    assert res.combined_stats["total_return"] == pytest.approx(0.0, abs=1e-9)
+    # 归一到测量边界后，最终权益也不含训练段盈利。
+    assert res.combined_stats["final_equity"] == pytest.approx(100000.0)
+
+
+@pytest.mark.asyncio
+async def test_walk_forward_combined_return_is_compound_of_window_returns():
+    """多窗非零：合并收益 == ∏(1 + 各窗收益) - 1（旧实现含训练段 ⇒ 不等）。"""
+    from fd_paper_trading.strategy.walk_forward import run_walk_forward
+
+    bars = _bars([100 + i for i in range(40)])
+    spec = validate_spec({"kind": "template", "template": "dca", "symbol": "AAPL",
+                          "params": {"quantity": 1, "interval_bars": 1}})
+    res = await run_walk_forward(spec, bars, Decimal("100000"),
+                                 train_window=10, test_window=10, step=10)
+    assert len(res.windows) >= 2
+    compounded = math.prod(1 + w.stats["total_return"] for w in res.windows) - 1
+    assert res.combined_stats["total_return"] == pytest.approx(compounded, abs=1e-5)
 
 
 @pytest.mark.asyncio

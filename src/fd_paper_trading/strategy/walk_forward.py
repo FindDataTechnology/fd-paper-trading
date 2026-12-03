@@ -109,6 +109,7 @@ async def run_walk_forward(
     results: list[WindowResult] = []
     combined: list[tuple[date, Decimal]] = []
     running_cash = initial_cash
+    report_level = initial_cash
 
     for i, w in enumerate(raw_windows, start=1):
         ts = w.get("test_start_date") or w.get("test_start")
@@ -144,13 +145,32 @@ async def run_walk_forward(
             window=i, train_start=trs, train_end=tre, test_start=ts, test_end=te,
             stats=result.stats, equity_points=result.equity_points,
         ))
-        combined.extend(result.equity_points)
+        combined.extend(_rebase(result.equity_points, report_level))
+        report_level = combined[-1][1]
         running_cash = result.equity_points[-1][1]
 
     combined_stats = _combined_stats(combined, initial_cash, results)
     return WalkForwardResult(
         windows=results, combined_stats=combined_stats, equity_points=combined
     )
+
+
+def _rebase(
+    points: list[tuple[date, Decimal]], level: Decimal
+) -> list[tuple[date, Decimal]]:
+    """移出训练段收益：把一窗的测试段曲线按「测量边界 = level」重标。
+
+    每窗重放从窗段起点跑策略，测试段第一个点已带上训练热身的盈亏；以它为
+    基线继续拼接，合并头条的 `total_return` 就会把训练段的涨幅算给测试段
+    （100→190 训练、测试平坦 ⇒ 合并 +0.55% 而单窗 0%）。按该窗第一个测试点
+    归一后，窗口段收益仍是它自己的测量边界口径，跨窗复利由 `report_level`
+    接续。仅用于**报告曲线/统计**，下一窗重放的真实现金仍用 `running_cash`。
+    """
+    if not points:
+        return []
+    base = points[0][1]
+    factor = level / base if base else Decimal(1)
+    return [(d, v * factor) for d, v in points]
 
 
 def _combined_stats(
@@ -162,8 +182,10 @@ def _combined_stats(
 
     两处刻意的口径选择：
 
-    - `total_return`/`max_drawdown`/`sharpe`/`final_equity` 用**拼接后的连续
-      权益曲线**算——这才反映"按这个 walk-forward 方案实际走下来"的经历。
+    - `total_return`/`max_drawdown`/`sharpe`/`final_equity` 用**移出训练段后
+      的拼接曲线**算（`_rebase` 把每窗归一/接续到上一窗的测试段末值，基线
+      即 `initial_cash`）——这才反映"按这个 walk-forward 方案实际走下来"的
+      经历，且训练热身的盈亏不被算进头条。
     - `trade_count`/`win_rate` **逐窗汇总**而非重算：每窗独立持仓、独立现金，
       没有跨窗的"回合"可言。用一条新组合去重算会得到 0 笔成交、无胜率，
       那是把"口径不适用"伪装成"没有交易"。
@@ -281,6 +303,7 @@ async def run_walk_forward_weight(
     results: list[WindowResult] = []
     combined: list[tuple[date, Decimal]] = []
     running_cash = initial_cash
+    report_level = initial_cash
     aggregated_gaps: list[dict] = []
 
     for i, w in enumerate(raw_windows, start=1):
@@ -316,7 +339,8 @@ async def run_walk_forward_weight(
         test_points = [
             (d, v) for d, v in result.equity_points if ts <= d.isoformat() <= te
         ]
-        combined.extend(test_points)
+        combined.extend(_rebase(test_points, report_level))
+        report_level = combined[-1][1]
         aggregated_gaps.extend(result.data_gaps)
         running_cash = result.equity_points[-1][1]
 
