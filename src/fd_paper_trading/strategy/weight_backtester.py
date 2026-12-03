@@ -496,7 +496,8 @@ def replay_weights(
                 snapshot.target_weights = dict(target)
                 snapshot.cash_floor = float(cash_floor)
                 snapshot.instructions = _rebalance(
-                    portfolio, marks, stale, target_symbols, day, costs=costs
+                    portfolio, marks, stale, target_symbols, day, costs=costs,
+                    asset_class_for=asset_class_for,
                 )
             except EvaluationError as exc:
                 snapshot.error = str(exc)
@@ -559,6 +560,7 @@ def _rebalance(
     target: Mapping[str, float],
     day: date,
     costs: "CostModel | None" = None,
+    asset_class_for: Callable[[str], str] = lambda sym: "cn_equity",
 ) -> list[Instruction]:
     """Turn target weights into instructions, applying the three rules in order.
 
