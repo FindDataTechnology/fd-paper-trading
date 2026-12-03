@@ -13,31 +13,13 @@
     "paper-trading-market-inspection"
   ],
   "tool_annotations": {
-    "place_order": {
-      "readOnlyHint": false,
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
     "cancel_order": {
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": true
     },
-    "list_orders": {
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true
-    },
-    "list_accounts": {
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true
-    },
-    "get_account": {
+    "compare_runs": {
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -49,13 +31,13 @@
       "idempotentHint": false,
       "openWorldHint": true
     },
-    "list_positions": {
-      "readOnlyHint": true,
+    "create_strategy": {
+      "readOnlyHint": false,
       "destructiveHint": false,
-      "idempotentHint": true,
+      "idempotentHint": false,
       "openWorldHint": true
     },
-    "search_instruments": {
+    "get_account": {
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -73,21 +55,39 @@
       "idempotentHint": true,
       "openWorldHint": true
     },
-    "list_strategy_templates": {
+    "get_strategy": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "get_strategy_catalog": {
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false
     },
-    "create_strategy": {
-      "readOnlyHint": false,
+    "get_strategy_run": {
+      "readOnlyHint": true,
       "destructiveHint": false,
-      "idempotentHint": false,
+      "idempotentHint": true,
       "openWorldHint": true
     },
-    "update_strategy": {
-      "readOnlyHint": false,
-      "destructiveHint": true,
+    "list_accounts": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "list_orders": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "list_positions": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": true
     },
@@ -97,10 +97,22 @@
       "idempotentHint": true,
       "openWorldHint": true
     },
-    "get_strategy": {
+    "list_strategy_runs": {
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "list_strategy_templates": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "place_order": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
       "openWorldHint": true
     },
     "run_backtest": {
@@ -109,13 +121,7 @@
       "idempotentHint": false,
       "openWorldHint": true
     },
-    "get_strategy_run": {
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true
-    },
-    "list_strategy_runs": {
+    "search_instruments": {
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
@@ -130,6 +136,12 @@
     "stop_strategy": {
       "readOnlyHint": false,
       "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "update_strategy": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
       "idempotentHint": true,
       "openWorldHint": true
     }
@@ -201,16 +213,18 @@
       "group": "strategy",
       "level": "commercial",
       "tools": [
-        "list_strategy_templates",
+        "compare_runs",
         "create_strategy",
-        "update_strategy",
-        "list_strategies",
         "get_strategy",
-        "run_backtest",
+        "get_strategy_catalog",
         "get_strategy_run",
+        "list_strategies",
         "list_strategy_runs",
+        "list_strategy_templates",
+        "run_backtest",
         "start_strategy",
-        "stop_strategy"
+        "stop_strategy",
+        "update_strategy"
       ],
       "data_sources": [
         "服务自有 PostgreSQL（策略/运行/权益曲线）",
@@ -222,18 +236,20 @@
   "registry": {
     "entry_path": "/fd-paper-trading",
     "upstream": "http://cheap6.mesh.finddata.cn:31894/mcp",
-    "expected_tool_count": 19,
+    "expected_tool_count": 22,
     "consumption_note": "壹座/私有客户端的逐用户消费走 mesh 直连（上游不进 registry 网关的 mcp-proxy——网关剥客户端 Authorization，见 auth_server/server.py _forward_headers）。网关条目仅作 discoverability；无每用户 scope/计费闸，身份与账本在本服务侧。"
   },
   "rules": {
     "commercial_tools": [
       "cancel_order",
+      "compare_runs",
       "create_account",
       "create_strategy",
       "get_account",
       "get_bars",
       "get_instrument_reference",
       "get_strategy",
+      "get_strategy_catalog",
       "get_strategy_run",
       "list_accounts",
       "list_orders",

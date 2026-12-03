@@ -129,6 +129,11 @@ TOOL_ANNOTATIONS: dict[str, dict[str, Any]] = {
     "list_strategies": dict(READ_ONLY_OPEN),
     "get_strategy": dict(READ_ONLY_OPEN),
     "run_backtest": dict(WRITE_NEW_OPEN),
+    # Read of two runs from the mutable run set; same rules, same answer.
+    "compare_runs": dict(READ_ONLY_OPEN),
+    # Static built-in constants (templates + spec kinds + weight metadata), so
+    # closed like list_strategy_templates.
+    "get_strategy_catalog": dict(READ_ONLY_CLOSED),
     "get_strategy_run": dict(READ_ONLY_OPEN),
     "list_strategy_runs": dict(READ_ONLY_OPEN),
     "start_strategy": dict(WRITE_NEW_OPEN),

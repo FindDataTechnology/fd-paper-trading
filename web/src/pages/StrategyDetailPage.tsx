@@ -18,6 +18,7 @@ import { useNavigate } from "react-router-dom";
 import StrategyEditor from "../components/StrategyEditor";
 import BacktestPanel from "../components/BacktestPanel";
 import RunHistory from "../components/RunHistory";
+import RunComparisonPanel from "../components/RunComparisonPanel";
 
 export default function StrategyDetailPage() {
   const { strategyId = "" } = useParams<{ strategyId: string }>();
@@ -174,6 +175,7 @@ export default function StrategyDetailPage() {
       </div>
 
       <BacktestPanel strategyId={strategyId} />
+      <RunComparisonPanel strategyId={strategyId} />
       <RunHistory strategyId={strategyId} />
     </div>
   );

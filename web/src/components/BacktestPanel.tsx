@@ -4,6 +4,7 @@ import {
   useStrategyRun,
   useStrategy,
 } from "../api/hooks";
+import type { BacktestRequest } from "../api/types";
 import { apiErrorMessage } from "../api/client";
 import { money, pct, runStatusClass } from "../lib/format";
 import EquityCurveChart from "./EquityCurveChart";
@@ -28,6 +29,15 @@ export default function BacktestPanel({ strategyId }: { strategyId: string }) {
   const [end, setEnd] = useState(todayMinus(0));
   const [initialCash, setInitialCash] = useState("100000");
   const [runId, setRunId] = useState<string | null>(null);
+  // Advanced sweep options, folded away by default: a plain backtest is the
+  // common case and these inputs would otherwise push "Run backtest" off screen.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [wfTrain, setWfTrain] = useState("");
+  const [wfTest, setWfTest] = useState("");
+  const [wfStep, setWfStep] = useState("");
+  const [gridText, setGridText] = useState("");
+  const [sortBy, setSortBy] = useState("sharpe");
+  const [gridError, setGridError] = useState<string | null>(null);
   const { data: run } = useStrategyRun(runId);
   const { data: strategy } = useStrategy(strategyId);
 
@@ -46,10 +56,46 @@ export default function BacktestPanel({ strategyId }: { strategyId: string }) {
   }, [strategy?.version]);
 
   function submit() {
-    startBacktest.mutate(
-      { start, end, initial_cash: initialCash },
-      { onSuccess: (r) => setRunId(r.id) },
-    );
+    // Only the filled advanced fields ride along — sending an empty
+    // walk-forward triple would be a request the API rejects, and sending
+    // sort_by without a grid would be a param-less "sort" it ignores.
+    const payload: BacktestRequest = { start, end, initial_cash: initialCash };
+    const wf = [wfTrain, wfTest, wfStep].map((v) => v.trim());
+    const wfFilled = wf.filter(Boolean).length;
+    if (wfFilled === 3) {
+      payload.train_window = Number(wf[0]);
+      payload.test_window = Number(wf[1]);
+      payload.step = Number(wf[2]);
+    } else if (wfFilled > 0) {
+      // The API's own validator says the same thing; catching it here keeps a
+      // half-filled triple from becoming a round trip just to be told no.
+      setGridError("Walk-forward needs train, test and step together (or none).");
+      return;
+    }
+    const gridRaw = gridText.trim();
+    if (gridRaw) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(gridRaw);
+      } catch {
+        setGridError("Param grid must be JSON, e.g. {\"fast\": [5, 10], \"slow\": [20]}");
+        return;
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        setGridError("Param grid must be a JSON object of {param: [values]}.");
+        return;
+      }
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!Array.isArray(v) || v.length === 0) {
+          setGridError(`Param grid "${k}" must be a non-empty array.`);
+          return;
+        }
+      }
+      payload.param_grid = parsed as Record<string, unknown[]>;
+      payload.sort_by = sortBy;
+    }
+    setGridError(null);
+    startBacktest.mutate(payload, { onSuccess: (r) => setRunId(r.id) });
   }
 
   const status = run?.status;
@@ -96,6 +142,73 @@ export default function BacktestPanel({ strategyId }: { strategyId: string }) {
           {startBacktest.isPending ? "Starting…" : "Run backtest"}
         </button>
       </div>
+
+      <button
+        className="secondary"
+        onClick={() => setAdvancedOpen((v) => !v)}
+        aria-expanded={advancedOpen}
+        data-testid="backtest-advanced-toggle"
+        style={{ alignSelf: "flex-start", fontSize: 12 }}
+      >
+        {advancedOpen ? "▾" : "▸"} Advanced: walk-forward / param grid
+      </button>
+
+      {advancedOpen && (
+        <div className="col" style={{ gap: 8 }} data-testid="backtest-advanced">
+          <span className="muted" style={{ fontSize: 12 }}>
+            Leap-forward split (bars) — all three or none. Each OOS segment
+            appears under “Walk-forward”.
+          </span>
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            {(
+              [
+                ["Train", wfTrain, setWfTrain, "backtest wf train"],
+                ["Test", wfTest, setWfTest, "backtest wf test"],
+                ["Step", wfStep, setWfStep, "backtest wf step"],
+              ] as const
+            ).map(([label, value, setter, aria]) => (
+              <label className="col" key={label} style={{ gap: 4 }}>
+                <span className="muted">{label}</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={value}
+                  onChange={(e) => setter(e.target.value)}
+                  aria-label={aria}
+                  style={{ width: 90 }}
+                />
+              </label>
+            ))}
+          </div>
+
+          <span className="muted" style={{ fontSize: 12 }}>
+            Param grid (JSON object of {"{param: [values]}"}) — every combination
+            is scanned; the ranked matrix appears under “Scan results”.
+          </span>
+          <div className="row" style={{ alignItems: "flex-end" }}>
+            <label className="col" style={{ gap: 4, flex: 1 }}>
+              <textarea
+                rows={2}
+                value={gridText}
+                onChange={(e) => setGridText(e.target.value)}
+                placeholder='{"fast": [5, 10], "slow": [20, 30]}'
+                aria-label="backtest param grid"
+                style={{ fontFamily: "monospace", fontSize: 12 }}
+              />
+            </label>
+            <label className="col" style={{ gap: 4 }}>
+              <span className="muted">Sort by</span>
+              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="backtest sort by">
+                <option value="sharpe">sharpe</option>
+                <option value="total_return">total_return</option>
+                <option value="max_drawdown">max_drawdown</option>
+              </select>
+            </label>
+          </div>
+
+          {gridError && <div className="error-text">{gridError}</div>}
+        </div>
+      )}
 
       {startBacktest.error && (
         <div className="error-text">{apiErrorMessage(startBacktest.error)}</div>
@@ -253,6 +366,47 @@ export default function BacktestPanel({ strategyId }: { strategyId: string }) {
             <div className="col">
               <span className="muted">Equity curve</span>
               <EquityCurveChart points={points} />
+            </div>
+          )}
+
+          {(run.walkforward_windows ?? []).length > 0 && (
+            <div className="col" style={{ gap: 4 }} data-testid="backtest-walkforward">
+              <span className="muted">Walk-forward ({run.walkforward_windows!.length} windows)</span>
+              <div className="grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+                {run.walkforward_windows!.map((w, i) => (
+                  <Stat
+                    key={i}
+                    label={`OOS ${i + 1}`}
+                    value={w.stats?.total_return != null ? pct(w.stats.total_return) : "—"}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(run.scan_results ?? []).length > 0 && (
+            <div className="col" style={{ gap: 4 }} data-testid="backtest-scan">
+              <span className="muted">Scan results (top {Math.min(5, run.scan_results!.length)})</span>
+              <table>
+                <thead>
+                  <tr>
+                    <th>params</th>
+                    <th>sharpe</th>
+                    <th>total return</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {run.scan_results!.slice(0, 5).map((row, i) => (
+                    <tr key={i}>
+                      <td style={{ fontFamily: "monospace", fontSize: 12 }}>
+                        {Object.entries(row.params).map(([k, v]) => `${k}=${v}`).join(" ")}
+                      </td>
+                      <td>{row.stats.sharpe != null ? money(row.stats.sharpe) : "—"}</td>
+                      <td>{row.stats.total_return != null ? pct(row.stats.total_return) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>

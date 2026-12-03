@@ -69,7 +69,10 @@ def _unavailable_message(data: dict) -> str:
     # - 其余：上游/连接故障，可重试。
     if code == "not_found":
         return f"not_found: {code}: {message}"
-    if code in ("validation_error", "invalid_method", "invalid_input"):
+    if code in ("validation_error", "invalid_method", "invalid_input", "not_comparable"):
+        # not_comparable is a 400 about the *relationship* the caller asked
+        # about (two runs of different strategies), so it is the caller's
+        # input, not an upstream fault — retrying will never help.
         return f"invalid_input: {code}: {message}"
     return f"upstream_unavailable: {code}: {message}"
 
@@ -384,6 +387,10 @@ def get_instrument_reference(symbol: str) -> dict:
 def list_strategy_templates() -> list[dict]:
     """List the built-in strategy templates with their parameter JSON Schemas.
 
+    Only the template track. For the weight track's authoring surface (universe,
+    rebalance cadence, source forms) call get_strategy_catalog, which describes
+    all three spec kinds — a template list alone cannot.
+
     Use these to build a template-track strategy spec:
     {"kind": "template", "template": <id>, "symbol": "AAPL", "params": {...}}.
 
@@ -392,6 +399,26 @@ def list_strategy_templates() -> list[dict]:
         tool error rather than an empty list.
     """
     success, data = _api_call("GET", "/api/v1/strategy-templates")
+    if success:
+        return data
+    raise ToolError(_unavailable_message(data))
+
+
+@mcp.tool(annotations=annotations_for("get_strategy_catalog"))
+def get_strategy_catalog() -> dict:
+    """Everything needed to author any of the three strategy spec kinds.
+
+    Templates alone cannot describe the weight track: it is a third ``kind``,
+    not a template entry, and it carries a universe, a rebalance cadence and
+    two source forms. Without this a caller has to hardcode the weight shape —
+    and a pack that guessed wrong ended up declaring backtest.executable=false.
+
+    Returns:
+        ``templates`` (same list as list_strategy_templates), ``spec_kinds``
+        (``template`` / ``code`` / ``weight``), and ``weight_track`` metadata.
+        A failure raises a tool error rather than an empty dict.
+    """
+    success, data = _api_call("GET", "/api/v1/strategy-catalog")
     if success:
         return data
     raise ToolError(_unavailable_message(data))
@@ -494,6 +521,9 @@ def run_backtest(
     risk: dict | None = None,
     cost_model: dict | None = None,
     benchmarks: list[str] | None = None,
+    walk_forward: dict | None = None,
+    param_grid: dict | None = None,
+    sort_by: str | None = None,
 ) -> dict:
     """Start a backtest of a strategy over a daily-bar window.
 
@@ -525,6 +555,16 @@ def run_backtest(
             given, the run attaches each benchmark's curve and the relative
             metrics (excess return / tracking error / information ratio);
             unavailable benchmarks are reported as missing, never fabricated.
+        walk_forward: Optional walk-forward split — ``train_window`` /
+            ``test_window`` / ``step`` (all ints, bars). All three or none: the
+            API refuses a partial triple rather than guessing the missing one.
+            When given, the OOS segments are attached to the run's
+            ``walkforward_windows``.
+        param_grid: Optional parameter grid — ``{param: [values...]}``. When
+            given, every combination is scanned and the ranked matrix lands in
+            the run's ``scan_results``.
+        sort_by: Ranking key for ``param_grid``'s matrix (default ``sharpe``).
+            Ignored when ``param_grid`` is absent, exactly as on REST.
 
     Returns:
         The run (status QUEUED, pinned strategy_version) on success;
@@ -540,6 +580,18 @@ def run_backtest(
         payload["cost_model"] = cost_model
     if benchmarks is not None:
         payload["benchmarks"] = benchmarks
+    if walk_forward is not None:
+        # The REST body is flat (train_window/test_window/step live at the top
+        # level, not under a `walk_forward` key), so the dict is unpacked here
+        # rather than forwarded as-is. A partial triple is rejected by the API's
+        # own validator, which names the missing fields — better than guessing.
+        payload.update(walk_forward)
+    if param_grid is not None:
+        payload["param_grid"] = param_grid
+        # sort_by only means anything alongside a grid; sending it alone would
+        # create a param-less "sort" the API ignores, so it rides with the grid.
+        if sort_by is not None:
+            payload["sort_by"] = sort_by
     success, data = _api_call("POST", f"/api/v1/strategies/{strategy_id}/backtests", json_data=payload)
     if success:
         return {"success": True, "run": data,
@@ -561,6 +613,34 @@ def get_strategy_run(run_id: str) -> dict:
     """
     success, data = _api_call("GET", f"/api/v1/strategy-runs/{run_id}")
     return data
+
+
+@mcp.tool(annotations=annotations_for("compare_runs"))
+def compare_runs(run_id: str, other_run_id: str) -> dict:
+    """Compare two runs of the same strategy: are they the same experiment?
+
+    Incomparable is a first-class answer, not an error: when the two runs were
+    measured under different rules (cost model, risk overlay, window, …) the
+    result is ``{"comparable": false, "differences": [...], "stats": null}``
+    and is returned as a normal result. Comparing their numbers anyway would be
+    a diff of two quantities that do not mean the same thing.
+
+    Args:
+        run_id: UUID of the first run
+        other_run_id: UUID of the run to compare it against
+
+    Returns:
+        ``comparable`` plus, when true, the differences and the statistics
+        delta; when false, one reason per differing dimension and ``stats``
+        null. A run that does not exist, or two runs of different strategies,
+        raises a tool error.
+    """
+    success, data = _api_call(
+        "GET", f"/api/v1/strategy-runs/{run_id}/comparison/{other_run_id}"
+    )
+    if success:
+        return data
+    raise ToolError(_unavailable_message(data))
 
 
 @mcp.tool(annotations=annotations_for("list_strategy_runs"))

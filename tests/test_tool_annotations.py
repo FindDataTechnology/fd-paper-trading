@@ -50,8 +50,8 @@ DESTRUCTIVE = {"update_strategy"}
 #: market data, or mutable account/order/strategy/run state). Note this is
 #: orthogonal to read-vs-write: ``create_account`` and ``create_strategy`` are
 #: open-world for the same reason ``list_accounts`` and ``list_strategies`` are
-#: — same entity set. Only ``list_strategy_templates`` answers from built-in
-#: constants, so it is the sole closed tool.
+#: — same entity set. Only the built-in catalogs (``list_strategy_templates``,
+#: ``get_strategy_catalog``) answer from built-in constants, so they are closed.
 OPEN_WORLD = {
     "place_order",
     "cancel_order",
@@ -72,6 +72,8 @@ OPEN_WORLD = {
     "create_account",
     "create_strategy",
     "update_strategy",
+    # Reads two runs from the same mutable run set as get_strategy_run.
+    "compare_runs",
 }
 
 

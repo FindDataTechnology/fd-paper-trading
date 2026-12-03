@@ -348,3 +348,122 @@ def test_run_backtest_transmits_benchmarks(mcp):
 
     _wait_terminal(started["run"]["id"])
     _wait_terminal(plain["run"]["id"])
+
+
+def test_run_backtest_transmits_walk_forward_and_grid(mcp):
+    """The sweep fields must reach the run record, and stay absent when omitted.
+
+    Same judgement as risk/cost_model: the snapshot in ``run.params`` proves
+    the value was transmitted (the route only writes a snapshot key when the
+    field is present), so "not sent" and "sent as empty" stay distinguishable.
+    """
+    from datetime import date, timedelta
+
+    created = mcp_server.create_strategy(name="sweep bt", spec=DCA_SPEC)
+    sid = created["strategy"]["id"]
+    end = date.today()
+    start = end - timedelta(days=60)
+
+    # DCA takes interval_bars; a one-value grid still exercises the scan path.
+    sweeps = mcp_server.run_backtest(
+        sid,
+        start.isoformat(),
+        end.isoformat(),
+        walk_forward={"train_window": 10, "test_window": 5, "step": 5},
+        param_grid={"interval_bars": [2, 3]},
+        sort_by="total_return",
+    )
+    assert sweeps["success"] is True, sweeps
+    params = sweeps["run"]["params"]
+    assert params["walkforward"] == {"train_window": 10, "test_window": 5, "step": 5}
+    assert params["param_grid"] == {"interval_bars": [2, 3]}
+    assert params["sort_by"] == "total_return"
+
+    # Backward compatibility: omitting all three must not add the keys.
+    plain = mcp_server.run_backtest(sid, start.isoformat(), end.isoformat())
+    assert plain["success"] is True, plain
+    plain_params = plain["run"]["params"]
+    for key in ("walkforward", "param_grid", "sort_by"):
+        assert key not in plain_params, f"{key} appeared on a request that did not send it"
+
+    _wait_terminal(sweeps["run"]["id"])
+    _wait_terminal(plain["run"]["id"])
+
+
+def test_run_backtest_rejects_partial_walk_forward(mcp):
+    """Two of three windows is a request that silently means something else."""
+    from datetime import date, timedelta
+
+    created = mcp_server.create_strategy(name="wf partial", spec=DCA_SPEC)
+    sid = created["strategy"]["id"]
+    end = date.today()
+    start = end - timedelta(days=20)
+
+    result = mcp_server.run_backtest(
+        sid, start.isoformat(), end.isoformat(),
+        walk_forward={"train_window": 10, "test_window": 5},
+    )
+    # The API's validator is the judge; the MCP surface must let its refusal
+    # through instead of inventing the missing step.
+    assert result.get("error") is True, result
+    assert result.get("code") == "validation_error", result
+
+
+def test_compare_runs_returns_comparable_and_incomparable(mcp):
+    """Different cost models => comparable:false with a reason and no stats.
+
+    Incomparable is a valid answer, not an exception: a caller that gets an
+    error would retry; one that gets `comparable: false` knows to stop.
+    """
+    from datetime import date, timedelta
+
+    created = mcp_server.create_strategy(name="cmp strat", spec=DCA_SPEC)
+    sid = created["strategy"]["id"]
+    end = date.today()
+    start = end - timedelta(days=30)
+
+    plain = mcp_server.run_backtest(sid, start.isoformat(), end.isoformat())
+    costed = mcp_server.run_backtest(
+        sid, start.isoformat(), end.isoformat(),
+        cost_model={"enabled": True, "commission_rate": 0.00025,
+                    "stamp_tax_rate": 0.0005, "slippage_bps": 5},
+    )
+    assert plain["success"] is True, plain
+    assert costed["success"] is True, costed
+
+    cmp = mcp_server.compare_runs(plain["run"]["id"], costed["run"]["id"])
+    assert cmp["comparable"] is False, cmp
+    assert cmp["stats"] is None, "an incomparable pair must never carry a stats diff"
+    dims = {r["dimension"] for r in cmp["reasons"]}
+    # The comparison names the *profile* dimension, not the request field: two
+    # runs priced under different cost rules differ in simulation_profile.cost.
+    assert any("cost" in d for d in dims), f"reasons named {dims}, expected a cost dimension"
+
+    # Two runs under identical rules ARE comparable and carry a diff. Both must
+    # be terminal first: a RUNNING run has no headline stats, which is reported
+    # as its own incomparable reason rather than compared as zeroes.
+    other = mcp_server.run_backtest(sid, start.isoformat(), end.isoformat())
+    for r in (plain, costed, other):
+        _wait_terminal(r["run"]["id"])
+    cmp2 = mcp_server.compare_runs(plain["run"]["id"], other["run"]["id"])
+    assert cmp2["comparable"] is True, cmp2
+    assert cmp2["stats"] is not None and "diff" in cmp2["stats"]
+
+    # A run that does not exist is a caller error, not an answer.
+    from fastmcp.exceptions import ToolError as _ToolError
+
+    with pytest.raises(_ToolError):
+        mcp_server.compare_runs(plain["run"]["id"], "00000000-0000-0000-0000-000000000000")
+
+
+def test_get_strategy_catalog_exposes_weight_track(mcp):
+    """The catalog must carry the weight track — a template list cannot.
+
+    This is the spec (`strategy-management`: "Weight track surface is
+    queryable") landing on the MCP face: a caller that only had templates
+    could not author a weight spec and had to hardcode its shape.
+    """
+    catalog = mcp_server.get_strategy_catalog()
+    assert {"template", "code", "weight"} <= set(catalog["spec_kinds"])
+    assert isinstance(catalog["weight_track"], dict) and catalog["weight_track"]
+    assert catalog["templates"], "catalog must still carry the template list"

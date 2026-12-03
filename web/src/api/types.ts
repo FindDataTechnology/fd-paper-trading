@@ -285,6 +285,14 @@ export interface BacktestRequest {
   start: string; // ISO date
   end: string; // ISO date
   initial_cash?: string;
+  /** Walk-forward split (bars). All three or none — the API rejects a partial. */
+  train_window?: number;
+  test_window?: number;
+  step?: number;
+  /** Parameter grid `{param: [values]}`; every combination is scanned. */
+  param_grid?: Record<string, unknown[]>;
+  /** Ranking key for the grid's matrix (default "sharpe"). */
+  sort_by?: string;
 }
 
 export interface PaperRunRequest {
