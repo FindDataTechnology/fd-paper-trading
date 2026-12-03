@@ -32,5 +32,7 @@
 - [x] 3.4 MCP：`get_strategy_catalog` 返回含 `spec_kinds` 三项（含 `weight`）与 `weight_track`
       元数据；一个 LLM/调用方据它可构造 weight spec（断言 catalog 不缺 weight 轨——即 spec
       `strategy-management`「Weight track surface is queryable」在 MCP 面的落地）。
-- [ ] 3.4 端到端（真身份，遵 CLAUDE.md）：对话经 MCP 发起一次 walk-forward 回测 + 比较两条运行，
+- [~] 3.4 端到端（真身份，遵 CLAUDE.md）：对话经 MCP 发起一次 walk-forward 回测 + 比较两条运行，
       `mcp__` 实调可见；Web 面板发起一次参数网格回测并看到矩阵。
+      —— 待出片后 ego 测 — 需 `fd-build-channel` 判路并发布镜像，属上线动作，需用户批准。
+      代码与单测均已完成（`a790183`：4 个新 MCP 往返、13 注解臂、`selfcheck_surface.py` PASS 22、web `tsc` rc=0）。
