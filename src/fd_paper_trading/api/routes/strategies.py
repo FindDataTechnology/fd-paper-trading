@@ -568,7 +568,7 @@ async def _run_walkforward(app, run, spec, start, end, initial_cash, cost_model,
         run.walkforward_windows = [w.to_dict() for w in wf_result.windows]
         run.stats = wf_result.combined_stats
         run.cost_config = cost_model.to_dict() if cost_model.enabled else None
-        run.cost_summary = None
+        run.cost_summary = wf_result.cost_summary
         await _attach_extended_stats(app, run, wf_result.equity_points)
         await _attach_benchmarks(app, run, wf_result.equity_points, start, end,
                                  run.params.get("benchmarks"))

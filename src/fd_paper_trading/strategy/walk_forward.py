@@ -64,6 +64,9 @@ class WalkForwardResult:
     windows: list[WindowResult]
     combined_stats: dict
     equity_points: list[tuple[date, Decimal]]
+    #: 各窗费用汇总（total_fees 口径与 replay_weights 的 cost_summary 同源）；
+    #: 无费用路径为 None，保持升级前的记录形状。
+    cost_summary: dict | None = None
 
 
 async def run_walk_forward(
@@ -268,9 +271,8 @@ async def run_walk_forward_weight(
 
     单标的轨的 run_walk_forward 复用同一套窗计划（计算面切窗），但重放走
     replay_weights——weight 轨的组合语义（universe、取整、缩量）与单标的
-    on_bar 完全不同，两条轨共用切窗、不共用重放。costs 目前由
-    _replay_universe 的既有纪律拒绝（weight 轨成本未支持），这里透传同样的
-    拒绝而不是静默丢弃。
+    on_bar 完全不同，两条轨共用切窗、不共用重放。costs 逐窗透传给
+    replay_weights（每窗同一模型），各窗 total_fees 汇总进 result.cost_summary。
     """
     from .weight_backtester import replay_weights
 
@@ -305,6 +307,8 @@ async def run_walk_forward_weight(
     running_cash = initial_cash
     report_level = initial_cash
     aggregated_gaps: list[dict] = []
+    #: 各窗 total_fees 之和；费用开启时作为 run.cost_summary（与各窗明细同源）。
+    total_fees = Decimal(0)
 
     for i, w in enumerate(raw_windows, start=1):
         ts = w.get("test_start_date") or w.get("test_start")
@@ -326,8 +330,11 @@ async def run_walk_forward_weight(
             )
         result = replay_weights(
             spec, segment_bars, running_cash,
+            costs=costs,
             asset_classes=asset_classes,
         )
+        if result.cost_summary is not None:
+            total_fees += Decimal(result.cost_summary["total_fees"])
         results.append(WindowResult(
             window=i, train_start=trs, train_end=tre, test_start=ts, test_end=te,
             stats=result.stats, equity_points=result.equity_points,
@@ -347,5 +354,9 @@ async def run_walk_forward_weight(
     combined_stats = _combined_stats(combined, initial_cash, results)
     combined_stats["data_gaps"] = aggregated_gaps
     return WalkForwardResult(
-        windows=results, combined_stats=combined_stats, equity_points=combined
+        windows=results, combined_stats=combined_stats, equity_points=combined,
+        cost_summary=(
+            {"total_fees": str(total_fees)}
+            if (costs is not None and costs.enabled) else None
+        ),
     )

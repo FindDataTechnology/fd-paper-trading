@@ -478,6 +478,54 @@ def test_walk_forward_weight_splits_and_stitches():
     ) or True
 
 
+def test_walk_forward_weight_cost_model_lowers_equity_and_is_summarised():
+    """负例：启用费用的 walk-forward 必须真的扣费，并把汇总带回结果。
+
+    旧实现把 ``costs`` 丢在 walk_forward 门口（``replay_weights`` 未传），
+    于是有/无费用的 ``final_equity`` 相同且 ``cost_summary`` 恒 None ⇒ 必红。
+    """
+    from unittest.mock import patch
+
+    from fd_paper_trading.execution.costs import CostModel
+    from fd_paper_trading.strategy import walk_forward as wf_mod
+    from fd_paper_trading.strategy.spec import WeightSpec
+    from fd_paper_trading.strategy.walk_forward import run_walk_forward_weight
+
+    spec = WeightSpec(
+        kind="weight", universe=["A"], rebalance={"every_n_bars": 1},
+        weights_series={"2026-01-01": {"A": 0.5}},
+    )
+    days = ["2026-01-%02d" % d for d in (1, 2, 5, 6, 7, 8, 9, 12,
+                                         13, 14, 15, 16, 19, 20, 21, 22)]
+    # 价格震荡 + 每 bar 调仓 ⇒ 每窗都有真实成交，费用必然 > 0。
+    bars = {"A": [_bar(int(d[-2:]), str(10 + (i % 3))) for i, d in enumerate(days)]}
+    plan = {"windows": [
+        {"train_start": days[0], "train_end": days[7],
+         "test_start": days[8], "test_end": days[11]},
+        {"train_start": days[0], "train_end": days[11],
+         "test_start": days[12], "test_end": days[15]},
+    ]}
+
+    def run(costs):
+        with patch.object(
+            wf_mod.compute_plane, "split_walk_forward_windows", return_value=plan
+        ):
+            return asyncio.run(run_walk_forward_weight(
+                spec, bars, Decimal(100000),
+                train_window=8, test_window=4, step=4, costs=costs,
+            ))
+
+    free = run(None)
+    charged = run(CostModel(enabled=True))
+
+    assert free.cost_summary is None, "无费用路径保持旧记录形状"
+    assert charged.cost_summary is not None
+    assert Decimal(charged.cost_summary["total_fees"]) > 0
+    assert Decimal(charged.combined_stats["final_equity"]) < Decimal(
+        free.combined_stats["final_equity"]
+    ), "启用费用后 final_equity 必须更低；相等说明费用没穿进去"
+
+
 def test_instructions_positive_while_trade_count_zero() -> None:
     """"指令数 > 0" 不等于 "成交数 > 0"——验收闸必须用 trade_count。
 
