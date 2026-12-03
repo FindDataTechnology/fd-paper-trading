@@ -23,7 +23,7 @@ vi.mock("../realtime/useRealtime", () => ({
     selector({ quotes: {} }),
 }));
 
-const order = (id: string, status: string): OrderOut => ({
+const order = (id: string, status: string, rejectReason: string | null = null): OrderOut => ({
   id,
   account_id: "acc1",
   client_order_id: null,
@@ -41,7 +41,7 @@ const order = (id: string, status: string): OrderOut => ({
   status,
   filled_quantity: status === "FILLED" ? "10" : "0",
   avg_fill_price: status === "FILLED" ? "150.00" : null,
-  reject_reason: null,
+  reject_reason: rejectReason,
   created_at: "2024-01-01T00:00:00Z",
   triggered_at: null,
   updated_at: "2024-01-01T00:00:00Z",
@@ -65,6 +65,16 @@ describe("OrdersList", () => {
     fireEvent.click(screen.getByRole("button", { name: /Cancel/ }));
     await waitFor(() => expect(mocks.api.delete).toHaveBeenCalledWith("/orders/o1"));
     confirmSpy.mockRestore();
+  });
+
+  it("shows the backend reject_reason for a REJECTED order", async () => {
+    mocks.api.get.mockResolvedValue({
+      data: [order("o3", "REJECTED", "insufficient_buying_power")],
+    });
+
+    renderWithProviders(<OrdersList accountId="acc1" />);
+    await waitFor(() => expect(screen.getByText("REJECTED")).toBeInTheDocument());
+    expect(screen.getByText(/insufficient_buying_power/)).toBeInTheDocument();
   });
 
   it("shows an empty state when there are no orders", async () => {

@@ -93,7 +93,14 @@ export default function OrdersList({ accountId }: { accountId: string | null }) 
                 <td>{qty(o.quantity)}</td>
                 <td>{qty(o.filled_quantity)}</td>
                 <td>{o.avg_fill_price ? price(o.avg_fill_price) : "-"}</td>
-                <td>{o.status}</td>
+                <td>
+                  {o.status}
+                  {o.status === "REJECTED" && o.reject_reason && (
+                    <div className="muted" style={{ fontSize: 11 }}>
+                      {o.reject_reason}
+                    </div>
+                  )}
+                </td>
                 <td className="muted" style={{ fontSize: 12 }}>
                   {new Date(o.created_at).toLocaleString()}
                 </td>

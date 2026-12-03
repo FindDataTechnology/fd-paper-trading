@@ -32,7 +32,12 @@ export interface AccountSummary {
   venue: string;
   currency: string;
   cash_balance: string;
+  /** Equity in the account's own currency only (never a cross-currency sum). */
   equity: string;
+  /** Marked equity per currency (cash + positions, each in its own currency). */
+  equity_by_currency: Record<string, string>;
+  /** True when the account holds more than one currency; then show buckets, not a total. */
+  multi_currency: boolean;
   open_positions: number;
   open_orders: number;
   created_at: string;

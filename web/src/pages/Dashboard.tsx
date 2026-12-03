@@ -36,6 +36,8 @@ function DashboardContent({ accountId }: { accountId: string }) {
   const [amount, setAmount] = useState("");
 
   // Indicative equity: cash + sum of position market values at live quotes.
+  // Only valid when every holding shares the account's currency; a multi-currency
+  // account gets per-currency buckets from the backend instead (no implicit FX).
   const cash = Number(summary?.cash_balance ?? 0);
   const indicativeEquity =
     cash +
@@ -44,6 +46,8 @@ function DashboardContent({ accountId }: { accountId: string }) {
       const mark = q ? mid(q.bid, q.ask) : Number(p.avg_price);
       return acc + Number(p.quantity) * mark;
     }, 0) ?? 0);
+  const multiCurrency = summary?.multi_currency ?? false;
+  const equityByCurrency = Object.entries(summary?.equity_by_currency ?? {});
 
   function handleDeposit() {
     if (!accountId || !amount) return;
@@ -62,7 +66,11 @@ function DashboardContent({ accountId }: { accountId: string }) {
     <div className="col">
       <div className="grid" style={{ gridTemplateColumns: "repeat(5, 1fr)" }}>
         <Stat label="Cash" value={money(cash)} />
-        <Stat label="Equity (indicative)" value={money(indicativeEquity)} />
+        {multiCurrency
+          ? equityByCurrency.map(([currency, value]) => (
+              <Stat key={currency} label={`Equity (${currency})`} value={money(value)} />
+            ))
+          : <Stat label="Equity (indicative)" value={money(indicativeEquity)} />}
         <DailyPnl accountId={accountId} />
         <Stat label="Open positions" value={String(summary?.open_positions ?? 0)} />
         <Stat label="Open orders" value={String(summary?.open_orders ?? 0)} />
