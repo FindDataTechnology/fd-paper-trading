@@ -23,6 +23,41 @@ PAPER_TRADING_API_TOKEN = os.getenv("PAPER_TRADING_API_TOKEN")
 
 mcp = FastMCP("fd-paper-trading")
 
+# MCP error semantics: caller input/business rejections are non-retryable by
+# default; only explicit connection/timeout/5xx codes are worth retrying.
+_NOT_FOUND_CODES = frozenset({"not_found"})
+_INVALID_INPUT_CODES = frozenset({
+    "validation_error", "invalid_method", "invalid_input", "not_comparable",
+    "not_cancellable", "insufficient_buying_power", "insufficient_position",
+    "asset_class_not_allowed", "unknown_instrument", "no_quote",
+    "user_inactive", "email_exists", "name_exists",
+})
+_RATE_LIMITED_CODES = frozenset({"rate_limited", "429"})
+_UPSTREAM_CODES = frozenset({
+    "connection_error", "connect_timeout", "read_timeout", "request_timeout",
+    "timeout", "timed_out", "api_error", "internal_error", "server_error",
+    "service_unavailable", "bad_gateway", "gateway_timeout", "upstream_unavailable",
+})
+
+
+def _error_class(code: str) -> str:
+    """Map an API code to one of the four mcp-error-semantics classes."""
+    if code in _NOT_FOUND_CODES:
+        return "not_found"
+    if code in _RATE_LIMITED_CODES:
+        return "rate_limited"
+    if code.startswith("invalid_") or code in _INVALID_INPUT_CODES:
+        return "invalid_input"
+    # shortcut: the structured payload carries no HTTP status, so 5xx/timeout
+    # families are recognised from their code names; extend if that changes.
+    if (code in _UPSTREAM_CODES
+            or code.startswith("http_5")
+            or (code.isdigit() and code.startswith("5"))
+            or code.endswith("_timeout")
+            or code.endswith("_unavailable")):
+        return "upstream_unavailable"
+    return "invalid_input"
+
 
 def _inbound_bearer() -> str | None:
     """The caller's own credential from the raw HTTP request, if any.
@@ -55,26 +90,14 @@ def _unavailable_message(data: dict) -> str:
     断开时返回 `[]`，调用方会据此以为"这个账户是空的"——而真相是"我们不知道"。
     这两件事在交易场景里的后果完全不同（前者可能触发补单，后者必须停手）。
 
-    **不把一切都叫 upstream_unavailable**：API 的 `not_found`（账户不存在 /
-    不属于这个调用者）是**调用方的问题**，重试无用；把它归到 upstream 会让
-    调用方反复重试一个永远不会成功的目标。故原样带出 API 的 code，并在前面
-    加上 mcp-error-semantics 的分类前缀。
+    **不把一切都叫 upstream_unavailable**：`invalid_*` 与业务拒绝码是调用方的问题，
+    重试无用；把它们归到 upstream 会让调用方反复重试一个永远不会成功的目标。
+    默认按不可重试处理，只有明确的连接/超时/5xx 才可重试；`rate_limited` 单独
+    标记，让调用方退避等待而不是改参数。保留 API 的 code 并加分类前缀。
     """
     code = (data or {}).get("code") or "api_error"
     message = (data or {}).get("message") or "upstream returned no usable payload"
-    # 语义分类（mcp-error-semantics 的四类）：
-    # - not_found：查询有效但无此对象。跨租户访问也走这条（与"不存在"同形，
-    #   不泄露存在性），调用方应停手而不是重试。
-    # - invalid_input：参数本身不合法。
-    # - 其余：上游/连接故障，可重试。
-    if code == "not_found":
-        return f"not_found: {code}: {message}"
-    if code in ("validation_error", "invalid_method", "invalid_input", "not_comparable"):
-        # not_comparable is a 400 about the *relationship* the caller asked
-        # about (two runs of different strategies), so it is the caller's
-        # input, not an upstream fault — retrying will never help.
-        return f"invalid_input: {code}: {message}"
-    return f"upstream_unavailable: {code}: {message}"
+    return f"{_error_class(code)}: {code}: {message}"
 
 
 def _api_call(
