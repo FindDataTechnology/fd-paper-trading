@@ -11,6 +11,9 @@
 
 - [ ] 2.1 `execution/service.py::_check_buying_power` stop 买入分支 `ref_price` 改为
       `max(stop_price, quote.ask)`（与成交价同源）。
+- [ ] 2.2 **必须与 fill_engine STOP 分支用同一个 `quote.ask` 字段/报价源**——预留与成交不得各取一套价
+      （这是 fix-stop-fill 所修「同一语义两套价」的同一形态）。实现前先看 stop-fill 最终用的是哪个字段，
+      跟着用同一个。
 - [ ] 2.2 确认 `_apply_fill` 后 cash 不为负（或买入力检查已保证预留 ≥ 成交额）。
 
 ## 3 · 撤单/改单并发终态（C）

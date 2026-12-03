@@ -15,6 +15,11 @@
 枚硬币的两面：那边定成交价、这边定预留，二者必须同批或先后紧邻落地。若只改成交价不改预留，会**新增**
 负现金路径——所以本 change 明确列为 stop-fill 的依赖项。
 
+**同一 `ask` 字段**：预留（`_check_buying_power`）与成交（fill_engine STOP 分支）必须读**同一个 quote
+字段**——买用 `quote.ask`、卖用 `quote.bid`——否则又回到"同一语义两套价"。若 stop-fill 实现时换了
+报价源/字段名，本 change 的 ref_price 要跟着用同一个，不允许各取一套。这是上一轮 `fix-stop-fill`
+所修缺陷（手工 vs overlay 两套价）的同一形态，不得重蹈。
+
 ## D3 · C 的并发终态靠行锁收敛
 
 cancel 与 sweep 触发都读-改同一 Order 行。给两条路径的 Order 读取加 `with_for_update`，让它们串行：
