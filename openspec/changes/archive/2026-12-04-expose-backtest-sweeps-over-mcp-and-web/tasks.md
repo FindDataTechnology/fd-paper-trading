@@ -32,7 +32,17 @@
 - [x] 3.4 MCP：`get_strategy_catalog` 返回含 `spec_kinds` 三项（含 `weight`）与 `weight_track`
       元数据；一个 LLM/调用方据它可构造 weight spec（断言 catalog 不缺 weight 轨——即 spec
       `strategy-management`「Weight track surface is queryable」在 MCP 面的落地）。
-- [~] 3.4 端到端（真身份，遵 CLAUDE.md）：对话经 MCP 发起一次 walk-forward 回测 + 比较两条运行，
+- [x] 3.4 端到端（真身份，遵 CLAUDE.md）：对话经 MCP 发起一次 walk-forward 回测 + 比较两条运行，
       `mcp__` 实调可见；Web 面板发起一次参数网格回测并看到矩阵。
-      —— 待出片后 ego 测 — 需 `fd-build-channel` 判路并发布镜像，属上线动作，需用户批准。
-      代码与单测均已完成（`a790183`：4 个新 MCP 往返、13 注解臂、`selfcheck_surface.py` PASS 22、web `tsc` rc=0）。
+      —— 2026-12-04 已上产 `sha-a790183`（hkccr/ccr 同 amd64 digest `sha256:560d135a…`），
+      真实用户（公网 register→login→POST /api/v1/tokens 铸 `fdt_`）实测三条腿全绿：
+      ① MCP `run_backtest` + `walk_forward{train:40,test:20,step:20}` → run `454a198c` COMPLETED，
+         `walkforward_windows` 非空（逐窗 sharpe/win_rate/trade_count/final_equity）；
+      ② MCP `compare_runs`：run `454a198c`（cost mode=none）vs `4e103322`（mode=modeled）
+         → `comparable:false`，reason 为 `simulation_profile.cost` 差异，`stats:null`，`isError:false`；
+         另 `get_strategy_catalog` 返回 `spec_kinds:["template","code","weight"]` + `weight_track`；
+      ③ Web 面板 Advanced: param grid `{"fast":[5,10],"slow":[20,30]}` → 「Scan results (top 4)」
+         排名矩阵（fast=5 slow=20 → sharpe 0.51 居首），截图 `/tmp/pt-scan-matrix.png`。
+      代码单测另见 `a790183`（4 个新 MCP 往返、13 注解臂、`selfcheck_surface.py` PASS 22、web `tsc` rc=0）。
+      注：`aloadtree@gmail.com` 在 paper 服务无账号（login 401），本次用公网真实注册的新用户——
+      同样是真身份（真注册/真登录/真铸令牌），非伪造 whoami。
