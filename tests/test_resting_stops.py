@@ -232,10 +232,10 @@ async def test_evaluating_a_resting_stop_twice_changes_nothing(
     assert order["triggered_at"] is None
 
 
-async def test_a_crossed_stop_still_fills_at_its_stop_price(
+async def test_a_crossed_stop_fills_at_the_reachable_bid(
     app, client, auth_headers, create_account, place_order, movable
 ):
-    """反向对照：真被触及时仍按止损价成交（修法不能把正常路径弄坏）。"""
+    """反向对照：真被触及时按可成交 bid 成交（gap-aware，与 overlay 同语义）。"""
     headers = await auth_headers("trigger4@example.com")
     acct = (await create_account(headers, starting_balance=100000)).json()
     order_id, stop_price = await _resting_sell_stop(
@@ -252,7 +252,8 @@ async def test_a_crossed_stop_still_fills_at_its_stop_price(
 
     order = (await client.get(f"/api/v1/orders/{order_id}", headers=headers)).json()
     assert order["status"] == "FILLED"
-    assert Decimal(order["avg_fill_price"]) == stop_price
+    # overrides base = stop - 2.00, spread 0.05 -> bid = stop - 2.05; sell fills at bid.
+    assert Decimal(order["avg_fill_price"]) == stop_price - Decimal("2.05")
     assert order["triggered_at"] is not None
 
 
@@ -333,8 +334,8 @@ async def test_a_resting_stop_triggers_once_the_price_crosses(
         f"价格已跌破止损价，单子仍是 {order['status']}——没有任何东西唤醒它"
     )
     assert order["triggered_at"] is not None
-    assert Decimal(order["avg_fill_price"]) == stop_price, (
-        "止损触发应按止损价成交（不是当时的 bid）"
+    assert Decimal(order["avg_fill_price"]) == stop_price - Decimal("2.05"), (
+        "止损触发是市价单，应按可成交 bid 成交（gap-aware，不是止损价）"
     )
 
 

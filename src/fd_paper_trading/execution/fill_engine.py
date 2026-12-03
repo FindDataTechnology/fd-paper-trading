@@ -7,8 +7,8 @@ side), so a fill is fully determined by arithmetic against that one quote:
   market sell  -> fills at bid
   limit buy    -> fills at ask iff limit >= ask, else rests OPEN
   limit sell   -> fills at bid iff limit <= bid, else rests OPEN
-  stop sell    -> triggers when bid <= stop_price, fills at stop_price
-  stop buy     -> triggers when ask >= stop_price, fills at stop_price
+  stop sell    -> triggers when bid <= stop_price, fills at min(stop_price, bid)
+  stop buy     -> triggers when ask >= stop_price, fills at max(stop_price, ask)
   stop-limit sell -> triggers when bid <= stop_price, then behaves as limit sell
   stop-limit buy  -> triggers when ask >= stop_price, then behaves as limit buy
 
@@ -165,8 +165,11 @@ class SimFillEngine:
 
         # Stop triggered
         if order_type == "STOP":
-            # STOP becomes MARKET at trigger - fill at stop_price
-            price = stop_price
+            # STOP becomes a market order at trigger: fill at the reachable
+            # price. A gap through the stop pays the worse bid (sell) / ask
+            # (buy), never the untradeable stop price — same gap-aware rule as
+            # strategy/risk_overlay so the two paths cannot diverge.
+            price = min(stop_price, quote.bid) if side == "SELL" else max(stop_price, quote.ask)
             return FillResult("FILLED", [(price, quantity)], quantity, price)
 
         # STOP_LIMIT: after trigger, behave as LIMIT order
@@ -182,68 +185,3 @@ class SimFillEngine:
             else:
                 return FillResult("OPEN", [], Decimal("0"), None)
         return FillResult("FILLED", [(price, quantity)], quantity, price)
-
-    def evaluate_trigger(
-        self,
-        quote: Quote,
-        side: str,
-        order_type: str,
-        stop_price: Decimal | None,
-        limit_price: Decimal | None,
-        triggered: bool = False,
-    ) -> 'TriggerOutcome':
-        """Evaluate whether a stop-type order triggers against a quote.
-
-        Returns a TriggerOutcome indicating whether the stop triggered,
-        and if so, the resulting fill (for STOP) or resting state (for STOP_LIMIT).
-        """
-        if order_type not in ("STOP", "STOP_LIMIT"):
-            raise ValueError(f"evaluate_trigger only supports STOP/STOP_LIMIT, got {order_type}")
-
-        if stop_price is None:
-            from dataclasses import dataclass
-            from decimal import Decimal
-            from enum import Enum
-
-            class TriggerResult(str, Enum):
-                NOT_TRIGGERED = "NOT_TRIGGERED"
-                TRIGGERED_FILLED = "TRIGGERED_FILLED"
-                TRIGGERED_RESTING = "TRIGGERED_RESTING"
-
-            @dataclass
-            class TriggerOutcome:
-                trigger_result: str
-                fill_result: 'FillResult | None' = None
-
-            return TriggerOutcome("NOT_TRIGGERED", FillResult("REJECTED", [], Decimal("0"), None))
-
-        if order_type == "STOP_LIMIT" and limit_price is None:
-            return TriggerOutcome("NOT_TRIGGERED", FillResult("REJECTED", [], Decimal("0"), None))
-
-        # Check trigger condition
-        if side == "BUY":
-            is_triggered = triggered or quote.ask >= stop_price
-        else:
-            is_triggered = triggered or quote.bid <= stop_price
-
-        if not is_triggered:
-            return TriggerOutcome("NOT_TRIGGERED")
-
-        # Stop triggered
-        if order_type == "STOP":
-            # STOP becomes MARKET at trigger - fill at stop_price
-            fill = FillResult("FILLED", [(stop_price, Decimal("0"))], Decimal("0"), stop_price)
-            return TriggerOutcome("TRIGGERED_FILLED", fill)
-
-        # STOP_LIMIT: after trigger, check limit condition
-        if side == "BUY":
-            if limit_price is not None and limit_price >= quote.ask:
-                fill = FillResult("FILLED", [(quote.ask, Decimal("0"))], Decimal("0"), quote.ask)
-                return TriggerOutcome("TRIGGERED_FILLED", fill)
-            # Limit not crossed - rests as triggered LIMIT
-            return TriggerOutcome("TRIGGERED_RESTING")
-        else:
-            if limit_price is not None and limit_price <= quote.bid:
-                fill = FillResult("FILLED", [(quote.bid, Decimal("0"))], Decimal("0"), quote.bid)
-                return TriggerOutcome("TRIGGERED_FILLED", fill)
-            return TriggerOutcome("TRIGGERED_RESTING")

@@ -85,14 +85,34 @@ def test_untriggered_sell_stop_rests_open():
     assert result.fills == []
 
 
-def test_triggered_sell_stop_fills_at_stop_price():
-    """bid (100) <= stop (105): trigger met, fills at the stop price."""
+def test_triggered_sell_stop_fills_at_reachable_price():
+    """bid (100) <= stop (105): trigger met, fills as a market sell at the bid."""
     result = SimFillEngine().compute_fill(
         _QUOTE, "SELL", "STOP", Decimal("10"), stop_price=Decimal("105.00")
     )
     assert result.status == "FILLED"
-    assert result.avg_fill_price == Decimal("105.00")
-    assert result.fills == [(Decimal("105.00"), Decimal("10"))]
+    assert result.avg_fill_price == Decimal("100.00")  # bid, not the stop
+    assert result.fills == [(Decimal("100.00"), Decimal("10"))]
+
+
+def test_gap_down_sell_stop_fills_at_bid():
+    """Gap through the stop: fill at the reachable bid, never the stop price."""
+    gapped = Quote(instrument_id="AAPL.SIM", bid=Decimal("90.00"), ask=Decimal("91.00"))
+    result = SimFillEngine().compute_fill(
+        gapped, "SELL", "STOP", Decimal("10"), stop_price=Decimal("100.00")
+    )
+    assert result.status == "FILLED"
+    assert result.avg_fill_price == Decimal("90.00")  # bid, not 100
+
+
+def test_sell_stop_bid_just_below_stop_fills_at_bid():
+    """Non-gap but bid slightly below stop: fills at the bid, not the stop."""
+    quote = Quote(instrument_id="AAPL.SIM", bid=Decimal("99.00"), ask=Decimal("99.05"))
+    result = SimFillEngine().compute_fill(
+        quote, "SELL", "STOP", Decimal("10"), stop_price=Decimal("100.00")
+    )
+    assert result.status == "FILLED"
+    assert result.avg_fill_price == Decimal("99.00")  # bid, not 100
 
 
 def test_sell_stop_at_bid_triggers():
@@ -105,12 +125,12 @@ def test_sell_stop_at_bid_triggers():
 
 
 def test_buy_stop_triggers_when_ask_at_or_above_stop():
-    """ask (101) >= stop (99): buy stop triggers, fills at the stop price."""
+    """ask (101) >= stop (99): buy stop triggers, fills as a market buy at the ask."""
     result = SimFillEngine().compute_fill(
         _QUOTE, "BUY", "STOP", Decimal("10"), stop_price=Decimal("99.00")
     )
     assert result.status == "FILLED"
-    assert result.avg_fill_price == Decimal("99.00")
+    assert result.avg_fill_price == Decimal("101.00")  # ask, not the stop
 
 
 def test_buy_stop_below_ask_rests():
@@ -198,13 +218,33 @@ def test_pre_triggered_stop_limit_with_explicit_flag():
 
 def test_gap_through_stop_fills_in_one_quote():
     """A quote that gaps through the stop triggers and fills in one evaluation
-    (daily-bar reality: the quote already reflects the gap)."""
+    at the reachable bid, not the untradeable stop price."""
     gapped = Quote(instrument_id="AAPL.SIM", bid=Decimal("80.00"), ask=Decimal("81.00"))
     result = SimFillEngine().compute_fill(
         gapped, "SELL", "STOP", Decimal("10"), stop_price=Decimal("95.00")
     )
     assert result.status == "FILLED"
-    assert result.avg_fill_price == Decimal("95.00")  # the stop, not the bid
+    assert result.avg_fill_price == Decimal("80.00")  # the bid, not the stop
+
+
+def test_manual_stop_matches_overlay_gap_price():
+    """The manual STOP and the strategy overlay agree on the gap-aware price —
+    same protective-stop semantics, one number."""
+    from fd_paper_trading.strategy.risk_overlay import _close_price_for_bar
+
+    gapped = Quote(instrument_id="AAPL.SIM", bid=Decimal("90.00"), ask=Decimal("91.00"))
+    sell = SimFillEngine().compute_fill(
+        gapped, "SELL", "STOP", Decimal("10"), stop_price=Decimal("100.00")
+    )
+    buy = SimFillEngine().compute_fill(
+        gapped, "BUY", "STOP", Decimal("10"), stop_price=Decimal("85.00")
+    )
+    assert sell.avg_fill_price == _close_price_for_bar(
+        Decimal("100.00"), gapped.bid, "SELL"
+    )
+    assert buy.avg_fill_price == _close_price_for_bar(
+        Decimal("85.00"), gapped.ask, "BUY"
+    )
 
 
 def test_unsupported_order_type_raises():
