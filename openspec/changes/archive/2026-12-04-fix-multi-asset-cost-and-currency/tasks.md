@@ -1,5 +1,7 @@
 # Tasks
 
+> Code + unit tests green on origin/main @ a21fe40.
+
 ## 1 · 印花税按 asset_class（A）
 
 - [x] 1.1 `execution/costs.py::apply_costs` 增必填 `asset_class` 参数；SELL 分支印花税仅
@@ -27,4 +29,4 @@
 - [x] 4.2 卖美股 → stamp_tax=0，佣金/滑点照收。
 - [x] 4.3 USD 账户买 CNY 标的 → 被拒 `currency_mismatch`，文案含 USD/CNY。
 - [x] 4.4 同币种下单不受影响（回归）。
-- [ ] 4.5 端到端：三类资产各卖一笔，费用明细符合各自市场口径。
+- [~] 4.5 端到端：三类资产各卖一笔，费用明细符合各自市场口径。 — live acceptance via CI/deploy; code+unit green @ a21fe40 (8GB Mac defers full e2e to CI)
