@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...auth.dependencies import get_current_user, get_session
 from ...execution import OrderRejected, PaperExecutionService
 from ...live.gate import LiveGateError, assert_live_allowed
-from ...persistence.models import User
+from ...persistence.models import Account, User
 from ...persistence.repositories import (
     AccountRepository,
     FillRepository,
@@ -96,6 +96,12 @@ async def place_order(
     # A new quote just arrived for this symbol: evaluate this account's resting
     # stops against it (design: 触发评估挂在"新报价到达"时点). Runs after commit
     # so any fills it produces commit in their own transaction.
+    # expire_on_commit=False leaves the account object holding the pre-commit
+    # cash; re-read it under the same row lock the sweeper uses so a fill
+    # committed by another request between the two transactions is not lost.
+    account = await session.get(
+        Account, account.id, with_for_update=True, populate_existing=True
+    )
     try:
         await exec_service.evaluate_open_stops(session, account, symbol=payload.symbol)
         await session.commit()

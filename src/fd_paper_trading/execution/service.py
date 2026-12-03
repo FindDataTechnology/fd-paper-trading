@@ -375,8 +375,11 @@ class PaperExecutionService:
         """Reject a buy the account's cash cannot cover (no margin, paper only).
 
         A market or crossing-limit buy fills at the ask; a resting limit buy
-        reserves buying power at its limit price; a stop buy reserves at its
-        stop price (the worst case it can trigger into). Shared by order
+        reserves buying power at its limit price; a stop buy reserves at the
+        reachable price `max(stop_price, ask)` — the same `quote.ask` the
+        gap-aware fill engine uses for stop buys, so a gap-up fill cannot exceed
+        the reservation. (`quote.bid` is the sell-side counterpart used by the
+        fill engine; sells have no cash buying-power check.) Shared by order
         placement and stop-trigger evaluation so both price the same way.
         """
         if side != OrderSide.BUY:
@@ -388,7 +391,11 @@ class PaperExecutionService:
         ):
             ref_price = limit_price  # resting limit
         elif order_type in (OrderType.STOP, OrderType.STOP_LIMIT):
-            ref_price = stop_price if stop_price is not None else quote.ask
+            if stop_price is None:
+                ref_price = quote.ask
+            else:
+                # Same field as SimFillEngine's STOP buy fill: max(stop, ask).
+                ref_price = max(stop_price, quote.ask)
         else:
             ref_price = quote.ask  # market or crossing limit
         # Require cash for the *cost-inclusive* amount: slippage lifts the price
@@ -597,6 +604,11 @@ class PaperExecutionService:
         return triggered_orders
 
     async def cancel_order(self, session: AsyncSession, order: Order) -> Order:
+        # A stop trigger can be racing on this row; re-read it under the row
+        # lock so the status check sees whichever terminal state won.
+        order = await session.get(
+            Order, order.id, with_for_update=True, populate_existing=True
+        )
         if order.status not in (
             OrderStatus.PENDING,
             OrderStatus.SUBMITTED,
@@ -630,6 +642,11 @@ class PaperExecutionService:
         resting (``OPEN``) orders are amendable — partial-fill size arithmetic
         is deliberately out of scope.
         """
+        # Same lock as cancel: a competing trigger must be visible before we
+        # decide this order is still amendable.
+        order = await session.get(
+            Order, order.id, with_for_update=True, populate_existing=True
+        )
         if order.status != OrderStatus.OPEN:
             raise OrderRejected(
                 "not_modifiable",
