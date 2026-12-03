@@ -124,6 +124,7 @@ def _apply_signal(
     bar: Bar,
     costs: CostModel | None = None,
     totals: CostTotals | None = None,
+    asset_class: str = "cn_equity",
 ) -> None:
     """Fill one signal against the bar, applying the cost model when enabled.
 
@@ -150,9 +151,15 @@ def _apply_signal(
                 return  # nothing settled to sell — same-day round trip refused
         else:
             qty = signal.quantity
-        fill = apply_costs(side="SELL", quantity=qty, price=price, model=model)
+        fill = apply_costs(
+            side="SELL", quantity=qty, price=price, model=model,
+            asset_class=asset_class,
+        )
     else:
-        fill = apply_costs(side="BUY", quantity=signal.quantity, price=price, model=model)
+        fill = apply_costs(
+            side="BUY", quantity=signal.quantity, price=price, model=model,
+            asset_class=asset_class,
+        )
     if signal.side == "BUY":
         if fill.notional + fill.commission > portfolio.cash:
             return  # unaffordable buy skipped
@@ -235,6 +242,7 @@ async def replay(
     measure_from: int = 0,
     risk: RiskConfig | None = None,
     settlement_rule: str = "T+1",
+    asset_class: str = "cn_equity",
 ) -> BacktestResult:
     """Replay bars through the evaluator; return stats + per-bar equity.
 
@@ -323,7 +331,7 @@ async def replay(
         for signal in ctx.signals:
             if cooldown.suppressed(_symbol_of(bars, ctx)) and signal.side == "BUY":
                 continue  # cooldown: suppress re-entry for the cooling symbol
-            _apply_signal(portfolio, signal, bar, model, totals)
+            _apply_signal(portfolio, signal, bar, model, totals, asset_class)
         eq = portfolio.equity(bar.close)
         if i < measure_from:
             continue

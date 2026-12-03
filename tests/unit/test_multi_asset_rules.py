@@ -17,11 +17,12 @@ from fd_paper_trading.execution.service import OrderRejected, PaperExecutionServ
 from fd_paper_trading.marketdata.provider import (
     AssetClass,
     Instrument,
+    Quote,
     SettlementRule,
     TradingCalendar,
 )
 from fd_paper_trading.marketdata.sessions import is_market_open
-from fd_paper_trading.persistence.models import Account
+from fd_paper_trading.persistence.models import Account, OrderSide, OrderType
 
 
 def _crypto() -> Instrument:
@@ -103,6 +104,39 @@ def test_asset_class_gate():
     with pytest.raises(OrderRejected) as exc:
         svc._assert_asset_class_allowed(Account(asset_classes=["cn_equity"]), _crypto())
     assert exc.value.code == "asset_class_not_allowed"
+
+
+def _quote(inst: Instrument) -> Quote:
+    return Quote(instrument_id=inst.symbol_id, bid=Decimal("9.99"), ask=Decimal("10"))
+
+
+def test_usd_account_buying_cny_instrument_rejected_currency_mismatch():
+    svc = _svc()
+    account = Account(currency="USD", cash_balance=Decimal("100000"))
+    with pytest.raises(OrderRejected) as exc:
+        svc._check_buying_power(
+            account, OrderSide.BUY, OrderType.MARKET, Decimal("10"),
+            None, None, _quote(_cn()), _cn(),
+        )
+    assert exc.value.code == "currency_mismatch"
+    assert "USD" in exc.value.message and "CNY" in exc.value.message
+    assert account.cash_balance == Decimal("100000"), "rejection must not move cash"
+
+
+def test_same_currency_buying_power_unaffected():
+    svc = _svc()
+    account = Account(currency="USD", cash_balance=Decimal("100000"))
+    svc._check_buying_power(
+        account, OrderSide.BUY, OrderType.MARKET, Decimal("10"),
+        None, None, _quote(_us()), _us(),
+    )
+    with pytest.raises(OrderRejected) as exc:
+        svc._check_buying_power(
+            Account(currency="USD", cash_balance=Decimal("10")),
+            OrderSide.BUY, OrderType.MARKET, Decimal("10"),
+            None, None, _quote(_us()), _us(),
+        )
+    assert exc.value.code == "insufficient_buying_power"
 
 
 def test_t0_lot_sellable_same_day():

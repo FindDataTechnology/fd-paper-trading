@@ -25,7 +25,7 @@ import itertools
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from ..marketdata.provider import Bar
 from . import compute_plane
@@ -76,6 +76,7 @@ async def run_walk_forward(
     step: Optional[int] = None,
     costs: Optional[CostModel] = None,
     settlement_rule: str = "T+1",
+    asset_class: str = "cn_equity",
 ) -> WalkForwardResult:
     """Split the window via the compute plane, replay each test segment.
 
@@ -137,7 +138,7 @@ async def run_walk_forward(
         evaluator = build_evaluator(spec)
         result: BacktestResult = await replay(
             segment, evaluator, running_cash, costs, measure_from=measure_from,
-            settlement_rule=settlement_rule,
+            settlement_rule=settlement_rule, asset_class=asset_class,
         )
         results.append(WindowResult(
             window=i, train_start=trs, train_end=tre, test_start=ts, test_end=te,
@@ -239,6 +240,7 @@ async def run_walk_forward_weight(
     test_window: int,
     step: Optional[int] = None,
     costs: Optional[CostModel] = None,
+    asset_classes: Optional[Mapping[str, str]] = None,
 ):
     """Weight 轨的 walk-forward：切窗按 universe 首标的轴，测试段用 weight 引擎重放。
 
@@ -301,6 +303,7 @@ async def run_walk_forward_weight(
             )
         result = replay_weights(
             spec, segment_bars, running_cash,
+            asset_classes=asset_classes,
         )
         results.append(WindowResult(
             window=i, train_start=trs, train_end=tre, test_start=ts, test_end=te,

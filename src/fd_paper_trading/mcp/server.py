@@ -30,6 +30,7 @@ _INVALID_INPUT_CODES = frozenset({
     "validation_error", "invalid_method", "invalid_input", "not_comparable",
     "not_cancellable", "insufficient_buying_power", "insufficient_position",
     "asset_class_not_allowed", "unknown_instrument", "no_quote",
+    "currency_mismatch",
     "user_inactive", "email_exists", "name_exists",
 })
 _RATE_LIMITED_CODES = frozenset({"rate_limited", "429"})

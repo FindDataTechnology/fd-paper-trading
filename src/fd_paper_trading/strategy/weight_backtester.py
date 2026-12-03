@@ -227,6 +227,7 @@ class _WeightPortfolio:
     def apply_fill(
         self, symbol: str, signed: Decimal, price: Decimal,
         costs: "CostModel | None" = None,
+        asset_class: str = "cn_equity",
     ) -> Decimal:
         """Book one fill: cash, quantity, and the average cost on the buy side.
 
@@ -245,7 +246,8 @@ class _WeightPortfolio:
         if costs is not None and costs.enabled:
             side = "BUY" if signed > 0 else "SELL"
             fill = apply_costs(
-                side=side, quantity=abs(signed), price=price, model=costs
+                side=side, quantity=abs(signed), price=price, model=costs,
+                asset_class=asset_class,
             )
             self.cash += fill.cash_delta
             price = fill.effective_price
@@ -333,6 +335,7 @@ def replay_weights(
     risk_sectors: Mapping[str, str] | None = None,
     risk: RiskConfig | None = None,
     costs: "CostModel | None" = None,
+    asset_classes: Mapping[str, str] | None = None,
 ) -> WeightBacktestResult:
     """Replay a universe, rebalancing every ``every_n_bars`` trading dates.
 
@@ -351,6 +354,10 @@ def replay_weights(
     the pre-overlay behaviour (spec: 缺省零变化).
     """
     universe = list(spec.universe)
+
+    def asset_class_for(sym: str) -> str:
+        # 缺元数据的旧调用方按 A 股费制（历史默认），路由会显式传每标的资产类。
+        return (asset_classes or {}).get(sym, "cn_equity")
     # 组合级风控闸的记录位。未配置阈值时保持空数组——零行为变化。
     risk_events: list[dict] = []
     # run 级覆盖（与单标的轨同一套判定函数，所以两轨结论按构造一致）。
@@ -423,7 +430,10 @@ def replay_weights(
                     symbol=sym, side="SELL", quantity=qty,
                     price=trigger.fill_price, requested_quantity=qty,
                 )
-                portfolio.apply_fill(sym, -qty, trigger.fill_price, costs=costs)
+                portfolio.apply_fill(
+                    sym, -qty, trigger.fill_price, costs=costs,
+                    asset_class=asset_class_for(sym),
+                )
                 risk_fills.append(fill)
                 cooldown.arm(sym, risk_cfg.cooldown_bars)
                 peaks.pop(sym, None)
@@ -702,7 +712,10 @@ def _rebalance(
             continue
         signed = ins.quantity if ins.side == "BUY" else -ins.quantity
         # 记账走 apply_fill：它同时维护每股成本，overlay 的绝对止损要靠它。
-        portfolio.apply_fill(ins.symbol, signed, ins.price, costs=costs)
+        portfolio.apply_fill(
+            ins.symbol, signed, ins.price, costs=costs,
+            asset_class=asset_class_for(ins.symbol),
+        )
     return instructions
 
 

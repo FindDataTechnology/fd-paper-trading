@@ -172,7 +172,7 @@ async def test_compute_plane_unavailable_fails_the_run_loudly(monkeypatch):
 def test_cost_arithmetic_matches_hand_computation():
     """task 3.1：买卖往返的成交价、现金扣减与手算一致。"""
     m = C.CostModel(enabled=True)
-    buy = C.apply_costs(side="BUY", quantity=Decimal(10), price=Decimal(100), model=m)
+    buy = C.apply_costs(side="BUY", quantity=Decimal(10), price=Decimal(100), model=m, asset_class="cn_equity")
     # 滑点 5bps：100 × 1.0005 = 100.05
     assert buy.effective_price == Decimal("100.05")
     # 名义 1000.5；佣金 1000.5 × 0.00025 = 0.250125
@@ -180,7 +180,7 @@ def test_cost_arithmetic_matches_hand_computation():
     assert buy.cash_delta == -(buy.notional + buy.commission)
     assert buy.stamp_tax == 0, "买入不缴印花税"
 
-    sell = C.apply_costs(side="SELL", quantity=Decimal(10), price=Decimal(100), model=m)
+    sell = C.apply_costs(side="SELL", quantity=Decimal(10), price=Decimal(100), model=m, asset_class="cn_equity")
     assert sell.effective_price == Decimal("99.95")
     assert sell.commission == Decimal("999.5") * Decimal("0.00025")
     assert sell.stamp_tax == Decimal("999.5") * Decimal("0.0005"), "印花税仅卖出单边"
@@ -190,7 +190,7 @@ def test_cost_arithmetic_matches_hand_computation():
 def test_zero_cost_model_is_exact_identity():
     """spec：`enabled=false` 时与既有行为完全一致（价格不变、零费用）。"""
     m = C.CostModel(enabled=False)
-    f = C.apply_costs(side="BUY", quantity=Decimal(7), price=Decimal("33.33"), model=m)
+    f = C.apply_costs(side="BUY", quantity=Decimal(7), price=Decimal("33.33"), model=m, asset_class="cn_equity")
     assert f.effective_price == Decimal("33.33")
     assert f.commission == 0 and f.stamp_tax == 0 and f.slippage_cost == 0
     assert f.cash_delta == -(Decimal(7) * Decimal("33.33"))

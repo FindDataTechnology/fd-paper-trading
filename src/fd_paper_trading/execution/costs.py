@@ -129,6 +129,7 @@ def apply_costs(
     quantity: Decimal,
     price: Decimal,
     model: CostModel,
+    asset_class: str,
 ) -> FillCost:
     """给定方向、数量、信号价，算出成交价与各项费用。
 
@@ -136,6 +137,8 @@ def apply_costs(
     卖出：`effective = price * (1 - slippage)`，现金 `+= notional - commission - tax`。
 
     `side` 只认 `"BUY"`/`"SELL"`（与 `ctx.buy/sell` 及 `Signal.side` 一致）。
+    `asset_class` 必填（无默认值）：印花税是 A 股特有的税，仅 `cn_equity` 卖出收取；
+    漏传应立刻 TypeError，而不是静默按某个默认口径收错税。
     """
     if side not in ("BUY", "SELL"):
         raise ValueError(f"side must be BUY or SELL, got {side!r}")
@@ -161,7 +164,11 @@ def apply_costs(
         effective = px * (Decimal(1) - slip)
         notional = qty * effective
         commission = notional * model.commission_rate
-        stamp = notional * model.stamp_tax_rate
+        stamp = (
+            notional * model.stamp_tax_rate
+            if asset_class == "cn_equity"
+            else Decimal(0)
+        )
         cash_delta = notional - commission - stamp
 
     return FillCost(

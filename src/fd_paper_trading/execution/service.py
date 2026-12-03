@@ -217,7 +217,8 @@ class PaperExecutionService:
         # may have gone elsewhere between placement and trigger) — same helper,
         # so the two paths cannot drift.
         self._check_buying_power(
-            account, side, order_type, quantity, limit_price, stop_price, quote
+            account, side, order_type, quantity, limit_price, stop_price, quote,
+            instrument,
         )
         await self._check_position_cap(
             session, account, instrument.symbol_id, side, quantity, quote
@@ -371,6 +372,7 @@ class PaperExecutionService:
         limit_price: Decimal | None,
         stop_price: Decimal | None,
         quote: Quote,
+        instrument: Instrument | None,
     ) -> None:
         """Reject a buy the account's cash cannot cover (no margin, paper only).
 
@@ -381,9 +383,20 @@ class PaperExecutionService:
         the reservation. (`quote.bid` is the sell-side counterpart used by the
         fill engine; sells have no cash buying-power check.) Shared by order
         placement and stop-trigger evaluation so both price the same way.
+
+        Cash is single-currency, so a quote in another currency cannot be
+        compared to it. Reject rather than inventing an FX rate (asset-classes:
+        no unstated FX, no untyped mixed total).
         """
         if side != OrderSide.BUY:
             return
+        if instrument is not None and instrument.quote_currency != account.currency:
+            raise OrderRejected(
+                "currency_mismatch",
+                f"Account cash is {account.currency} but {instrument.symbol} "
+                f"quotes in {instrument.quote_currency}; cross-currency orders "
+                f"are not supported",
+            )
         if (
             order_type == OrderType.LIMIT
             and limit_price is not None
@@ -405,6 +418,7 @@ class PaperExecutionService:
         cost = apply_costs(
             side=OrderSide.BUY, quantity=quantity, price=ref_price,
             model=self.cost_model,
+            asset_class=instrument.asset_class.value if instrument else "cn_equity",
         )
         if account.cash_balance < -cost.cash_delta:
             raise OrderRejected(
@@ -570,11 +584,11 @@ class PaperExecutionService:
                 try:
                     # The cash a stop was placed against may be gone by the time
                     # it triggers; the same check as placement, at trigger price.
+                    instrument = self.provider.get_instrument(order.symbol)
                     self._check_buying_power(
                         account, order.side, order.order_type, order.quantity,
-                        order.limit_price, order.stop_price, quote,
+                        order.limit_price, order.stop_price, quote, instrument,
                     )
-                    instrument = self.provider.get_instrument(order.symbol)
                     for price, qty in result.fills:
                         await self._apply_fill(
                             session, account, order, order.instrument_id,
@@ -696,7 +710,11 @@ class PaperExecutionService:
         if instrument is not None:
             price = self._quantize_price(instrument, price)
         fill_cost = apply_costs(
-            side=side, quantity=qty, price=price, model=self.cost_model
+            side=side, quantity=qty, price=price, model=self.cost_model,
+            asset_class=(
+                instrument.asset_class.value if instrument is not None
+                else order.asset_class
+            ),
         )
         effective_price = fill_cost.effective_price
 

@@ -401,7 +401,22 @@ async def _replay_single_symbol(app, run, spec, start: date, end: date, costs=No
     inst = _get_instrument(spec.symbol) if _get_instrument else None
     settlement, _lot = simulation_terms(inst)
     return await replay(bars, evaluator, Decimal(run.params["initial_cash"]), costs,
-                        risk=risk, settlement_rule=settlement)
+                        risk=risk, settlement_rule=settlement,
+                        asset_class=inst.asset_class.value if inst else "cn_equity")
+
+
+def _asset_classes_for(app, universe) -> dict[str, str]:
+    """Per-symbol asset class for the cost model; unknown symbols keep A-share."""
+    provider = getattr(app.state, "market_data_provider", None)
+    get_instrument = getattr(provider, "get_instrument", None)
+    if get_instrument is None:
+        return {}
+    out: dict[str, str] = {}
+    for symbol in universe:
+        inst = get_instrument(symbol)
+        if inst is not None:
+            out[symbol] = inst.asset_class.value
+    return out
 
 
 async def _replay_universe(app, spec, start: date, end: date, initial_cash: Decimal,
@@ -451,6 +466,7 @@ async def _replay_universe(app, spec, start: date, end: date, initial_cash: Deci
         evaluate_code=build_weight_evaluator(spec),
         risk_thresholds=risk_thresholds,
         risk_sectors=risk_sectors,
+        asset_classes=_asset_classes_for(app, spec.universe),
     ), coverage_record
 
 
@@ -547,6 +563,7 @@ async def _run_walkforward(app, run, spec, start, end, initial_cash, cost_model,
             spec, bars_by_symbol, initial_cash,
             train_window=wf["train_window"], test_window=wf["test_window"],
             step=wf["step"], costs=cost_model,
+            asset_classes=_asset_classes_for(app, spec.universe),
         )
         run.walkforward_windows = [w.to_dict() for w in wf_result.windows]
         run.stats = wf_result.combined_stats
@@ -564,6 +581,7 @@ async def _run_walkforward(app, run, spec, start, end, initial_cash, cost_model,
         spec, bars, initial_cash,
         train_window=wf["train_window"], test_window=wf["test_window"],
         step=wf["step"], costs=cost_model, settlement_rule=settlement,
+        asset_class=inst.asset_class.value if inst else "cn_equity",
     )
     run.walkforward_windows = [w.to_dict() for w in result.windows]
     run.stats = result.combined_stats
