@@ -21,9 +21,11 @@ live execution runtime (capability `live-execution`) SHALL NOT replace or alter 
 Fill semantics SHALL be: a market buy fills at the `ask`; a market sell fills at the `bid`;
 a limit buy fills at the `ask` when its limit is at or above the `ask`, otherwise it rests;
 a limit sell fills at the `bid` when its limit is at or below the `bid`, otherwise it rests;
-a stop sell triggers when the quote's `bid` is at or below its `stop_price` and fills at the
-`stop_price`; a stop buy triggers when the quote's `ask` is at or above its `stop_price` and
-fills at the `stop_price`; a stop-limit order first applies the stop trigger rule, and once
+a stop sell triggers when the quote's `bid` is at or below its `stop_price`, and once
+triggered fills as a market sell at the reachable price (`min(stop_price, bid)`), so a gap
+through the stop fills at the worse bid, never at the untradeable stop price; a stop buy
+triggers when the quote's `ask` is at or above its `stop_price`, and once triggered fills at
+`max(stop_price, ask)`; a stop-limit order first applies the stop trigger rule, and once
 triggered follows the corresponding limit rule. The calculator SHALL NOT model queueing,
 partial fills, slippage, or price movement.
 
@@ -52,7 +54,14 @@ partial fills, slippage, or price movement.
 #### Scenario: Stop sell triggers at the stop price
 
 - **WHEN** a sell stop with `stop_price = s` is evaluated against a quote whose `bid ≤ s`
-- **THEN** the fill price is `s`, computed without touching account balances
+- **THEN** the order triggers and fills as a market sell at the reachable price — the bid
+  (equivalently `min(s, bid)`) — never above the bid, computed without touching account
+  balances
+
+#### Scenario: Gapped stop fills at the reachable price, not the wish price
+
+- **WHEN** a sell stop with `stop_price = 100` is evaluated against a quote whose `bid = 90`
+- **THEN** the fill price is 90, not 100
 
 #### Scenario: Stop not yet triggered stays resting
 
@@ -173,23 +182,24 @@ The service SHALL accept `STOP` and `STOP_LIMIT` orders with a required `stop_pr
 (and `limit_price` for STOP_LIMIT). An untriggered stop order SHALL rest with status
 `OPEN`, create no position, and hold no cash. Trigger evaluation SHALL happen when a new
 quote for the symbol arrives (live tick, manual fill attempt, run tick, or a periodic
-sweep); on trigger, the order follows its fill rule immediately and SHALL be recorded as
-`TRIGGERED` (STOP, then FILLED in the same step) or `OPEN` (STOP_LIMIT resting as a
-triggered limit). The trigger moment SHALL be recorded only when the quote actually
-crosses the stop price (buy: `ask >= stop_price`; sell: `bid <= stop_price`) — never
-inferred from a resting status, because "resting" and "triggered but resting" are
-different states that share one status value; a stop whose trigger condition never held
-SHALL NOT fill at any number of evaluations. Untriggered stop orders SHALL be cancellable
-via the existing cancellation path. Validation SHALL reject a stop order whose
-`stop_price`/`limit_price` combination cannot trigger sensibly (a sell stop-limit with
-`limit_price > stop_price` is rejected).
+sweep); on trigger, the order fills as a market order at the reachable price (sell: `bid`,
+buy: `ask`) and SHALL be recorded as `TRIGGERED` (STOP, then FILLED in the same step) or
+`OPEN` (STOP_LIMIT resting as a triggered limit). The trigger moment SHALL be recorded only
+when the quote actually crosses the stop price (buy: `ask >= stop_price`; sell:
+`bid <= stop_price`) — never inferred from a resting status, because "resting" and
+"triggered but resting" are different states that share one status value; a stop whose
+trigger condition never held SHALL NOT fill at any number of evaluations. Untriggered stop
+orders SHALL be cancellable via the existing cancellation path. Validation SHALL reject a
+stop order whose `stop_price`/`limit_price` combination cannot trigger sensibly (a sell
+stop-limit with `limit_price > stop_price` is rejected).
 
 #### Scenario: Sell stop triggers on a new quote
 
 - **WHEN** an account holds a position and a resting sell stop, and the latest close drops
   to or below the stop price
-- **THEN** the next quote arrival triggers the order, which fills at its stop price with an
-  immutable `Fill` row, and the position decreases
+- **THEN** the next quote arrival triggers the order, which fills at the bid (the reachable
+  price, which a gap may put below the stop) with an immutable `Fill` row, and the position
+  decreases
 
 #### Scenario: An untouched stop never fills
 
