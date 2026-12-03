@@ -21,8 +21,18 @@ Walk-forward 回测、参数网格扫描、基准对比、跨运行比较**四�
 walk-forward、基准对比，也无法比较两次运行是否同一实验。这正是「模拟交易可比性」的核心动作，
 而非锦上添花。是**已建≠可达**的接线缺陷，不是能力缺失。
 
+同根的第二处「能力在、用不到」：spec `strategy-management` 第 51 行明确「catalog SHALL be
+queryable via API **so UIs and LLM tools** can render/fill parameters」，且 scenario「Weight track
+surface is queryable」。REST 有 `/strategy-catalog`（含三种 spec kind + weight 轨元数据，
+`routes/strategies.py:264`），但 MCP `list_strategy_templates`（`mcp/server.py:394`）只调
+`/strategy-templates`（只回 5 个模板）。于是 LLM 看不到 weight 轨，曾据此把
+`backtest.executable=false` 写进因子选股套件产物（`openspec/changes/archive/.../factor-selection/tasks.md`
+5.3：报"模板清单无权重模式"）——这是**违反既有 spec 的真实下游失败**，不是新能力。
+
 ## What Changes
 
+- MCP 新增 `get_strategy_catalog` 工具，调 `/strategy-catalog`，返回 `templates` + `spec_kinds` +
+  `weight_track` 元数据；`list_strategy_templates` 保留（既有消费者不变），其 docstring 指向 catalog。
 - MCP `run_backtest` 增可选参数 `walk_forward: {train_window, test_window, step}`、
   `param_grid: dict`、`sort_by: str`；仅在显式给出时进 payload（与 `cost_model`/`risk` 同样的
   「缺席 ≠ 显式默认」快照规则）。返回契约不变：仍是 QUEUED 的运行，结果经 `get_strategy_run` 读。
@@ -36,7 +46,8 @@ walk-forward、基准对比，也无法比较两次运行是否同一实验。�
 
 ## Impact
 
-- `src/fd_paper_trading/mcp/server.py`：`run_backtest` 扩参 + 新增 `compare_runs`。
+- `src/fd_paper_trading/mcp/server.py`：`run_backtest` 扩参 + 新增 `compare_runs` + 新增
+  `get_strategy_catalog`。
 - `tool-surface.json`：新工具 annotation + 工具清单。
 - `web/src/api/types.ts`、`web/src/components/BacktestPanel.tsx`（及其子组件）、比较入口组件。
 - Specs：`mcp-tool-surface`（工具清单增 `compare_runs`，`run_backtest` 能力声明）、`web-charts`

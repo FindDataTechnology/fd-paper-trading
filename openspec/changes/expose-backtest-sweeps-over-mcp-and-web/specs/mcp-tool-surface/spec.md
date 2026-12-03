@@ -26,6 +26,24 @@ the tool MUST NOT re-implement them.
 - **THEN** the REST payload contains no walk-forward or grid keys, and the run is a plain
   single-window backtest (backward compatible)
 
+### Requirement: The strategy catalog is reachable from conversation
+
+The MCP server SHALL expose the authoring catalog (`templates` + `spec_kinds` + `weight_track`
+metadata) so an LLM tool can author all three spec kinds without hardcoding the weight-track
+shape. This satisfies the "Weight track surface is queryable" obligation (spec
+`strategy-management`) at the conversation surface, which the bare template list does not.
+
+#### Scenario: Weight track is discoverable from conversation
+
+- **WHEN** an agent lists the authoring catalog
+- **THEN** the response includes `spec_kinds` containing `weight` and the weight-track metadata
+  (universe limit, rebalance field, both source forms)
+
+#### Scenario: An agent can author a weight strategy without a template
+
+- **WHEN** an agent, using only the catalog, builds a `{"kind":"weight",...}` spec
+- **THEN** it succeeds without that agent having concluded "no weight mode is available"
+
 ### Requirement: Two runs can be compared from conversation
 
 The MCP server SHALL expose a `compare_runs(run_id, other_run_id)` tool backed by the existing

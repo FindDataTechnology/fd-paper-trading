@@ -10,6 +10,9 @@
       原样返回；404/400 转 ToolError，`comparable: false` 原样透传不转异常。
 - [ ] 1.4 `tool-surface.json` 登记 `compare_runs` annotations（readOnly=true/ idempotent=true），
       更新工具清单与 `run_backtest` 注解。
+- [ ] 1.5 新增 `get_strategy_catalog()` 工具，调 `/strategy-catalog`，返回 `templates` /
+      `spec_kinds` / `weight_track`；`list_strategy_templates` docstring 指向它。登记 annotation
+      （readOnly=true）。
 
 ## 2 · Web 面板
 
@@ -26,5 +29,8 @@
 - [ ] 3.2 MCP：`compare_runs` 对成本不同的两次运行返回 `comparable: false` 且差异含 `cost_model`、
       无统计差值字段；对 run 不存在返回 ToolError。
 - [ ] 3.3 Web：面板提交含 walk-forward/网格字段；比较入口渲染可比与不可比两态。
+- [ ] 3.4 MCP：`get_strategy_catalog` 返回含 `spec_kinds` 三项（含 `weight`）与 `weight_track`
+      元数据；一个 LLM/调用方据它可构造 weight spec（断言 catalog 不缺 weight 轨——即 spec
+      `strategy-management`「Weight track surface is queryable」在 MCP 面的落地）。
 - [ ] 3.4 端到端（真身份，遵 CLAUDE.md）：对话经 MCP 发起一次 walk-forward 回测 + 比较两条运行，
       `mcp__` 实调可见；Web 面板发起一次参数网格回测并看到矩阵。
