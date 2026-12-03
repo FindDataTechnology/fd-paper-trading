@@ -94,6 +94,10 @@ CALIBER_PROBE_DAYS = 35
 #: 一个问不出水位的 provider 不该因此丢掉判据（那会是"读不到"="不存在"）。
 CALIBER_PROBE_FALLBACK_DAYS = 400
 
+# Per-session buffer of WS payloads not yet backed by a committed transaction.
+# A tick's events are held here until commit succeeds, then sent in add order.
+_PENDING_BROADCASTS = "runner_pending_broadcasts"
+
 
 def caliber_probe_window(watermark: dict | None,
                          today: "datetime.date") -> tuple["datetime.date", "datetime.date"]:
@@ -571,7 +575,7 @@ class PaperRunSupervisor:
                     StrategyEventType.STATE_CHANGE, "run started",
                     {"status": run.status},
                 )
-                await session.commit()
+                await self._commit_and_broadcast(session)
 
     async def _record_run_stats(self, session, run: StrategyRun) -> None:
         """Compute this run's headline stats from its equity curve (change A).
@@ -656,7 +660,7 @@ class PaperRunSupervisor:
                 StrategyEventType.STATE_CHANGE, "run stopped",
                 {"status": run.status, "cancelled_orders": len(orders)},
             )
-            await session.commit()
+            await self._commit_and_broadcast(session)
 
     async def _finalize_error(self, run_id: uuid.UUID, exc: Exception) -> None:
         async with self.app.state.db.session_factory() as session:
@@ -675,7 +679,7 @@ class PaperRunSupervisor:
                 session, run, await self._user_id(session, run),
                 StrategyEventType.ERROR, "run crashed", {"error": str(exc)},
             )
-            await session.commit()
+            await self._commit_and_broadcast(session)
 
     @staticmethod
     async def _user_id(session, run: StrategyRun) -> uuid.UUID:
@@ -718,7 +722,7 @@ class PaperRunSupervisor:
                 )
                 .values(runner_owner=self.owner, runner_lease_until=until)
             )
-            await session.commit()
+            await self._commit_and_broadcast(session)
             return result.rowcount == 1
 
     async def _strategy_context(self, symbol: str) -> dict:
@@ -805,13 +809,13 @@ class PaperRunSupervisor:
                 # Data gap: no new bar was observed - skip, do not advance.
                 await self._event(session, run, strategy.user_id,
                                   StrategyEventType.ERROR, f"bar fetch failed: {exc}")
-                await session.commit()
+                await self._commit_and_broadcast(session)
                 return
             if not bars:
                 await self._event(session, run, strategy.user_id,
                                   StrategyEventType.ERROR,
                                   f"no bar data for {spec.symbol}")
-                await session.commit()
+                await self._commit_and_broadcast(session)
                 return
 
             latest_date = _bar_date(bars[-1])
@@ -830,7 +834,7 @@ class PaperRunSupervisor:
             service: PaperExecutionService = self.app.state.execution_service
             try:
                 triggered = await service.evaluate_open_stops(session, account)
-                await session.commit()
+                await self._commit_and_broadcast(session)
                 for order in triggered:
                     await self._event(
                         session, run, strategy.user_id,
@@ -839,12 +843,15 @@ class PaperRunSupervisor:
                         f"{order.filled_quantity} @ {order.avg_fill_price}",
                         {"order_id": str(order.id), "kind": "stop_triggered"},
                     )
-                    await session.commit()
+                    await self._commit_and_broadcast(session)
             except Exception as exc:  # noqa: BLE001 - stop ledger must not block the run
                 await self._event(session, run, strategy.user_id,
                                   StrategyEventType.ERROR,
                                   f"stop evaluation failed: {exc}")
                 await session.rollback()
+                # The error event above went back with the transaction; it must
+                # not be flushed by a later commit in this tick.
+                session.info.pop(_PENDING_BROADCASTS, None)
 
             instrument = provider.get_instrument(spec.symbol)
             instrument_id = (
@@ -958,13 +965,13 @@ class PaperRunSupervisor:
                 # retry the same bars forever.
                 run.params = {**(run.params or {}),
                               "last_bar_date": latest_date.isoformat()}
-                await session.commit()
+                await self._commit_and_broadcast(session)
                 return
 
             await self._snapshot_equity(session, run, provider, account, latest_date)
             run.params = {**(run.params or {}),
                           "last_bar_date": latest_date.isoformat()}
-            await session.commit()
+            await self._commit_and_broadcast(session)
 
     async def _place_signals(
         self, session, run: StrategyRun, strategy: Strategy, symbol: str,
@@ -1092,7 +1099,7 @@ class PaperRunSupervisor:
             await self._event(session, run, strategy.user_id,
                               StrategyEventType.ERROR,
                               "weight run has an empty universe")
-            await session.commit()
+            await self._commit_and_broadcast(session)
             return
 
         bars_by_symbol: dict[str, list] = {}
@@ -1107,7 +1114,7 @@ class PaperRunSupervisor:
                 await self._event(session, run, strategy.user_id,
                                   StrategyEventType.ERROR,
                                   f"bar fetch failed for {symbol}: {exc}")
-                await session.commit()
+                await self._commit_and_broadcast(session)
                 return
 
         primary_bars = bars_by_symbol[universe[0]]
@@ -1115,7 +1122,7 @@ class PaperRunSupervisor:
             await self._event(session, run, strategy.user_id,
                               StrategyEventType.ERROR,
                               f"no bar data for {universe[0]}")
-            await session.commit()
+            await self._commit_and_broadcast(session)
             return
 
         latest_date = _bar_date(primary_bars[-1])
@@ -1201,7 +1208,7 @@ class PaperRunSupervisor:
             "last_bar_date": latest_date.isoformat(),
             "bars_processed": processed,
         }
-        await session.commit()
+        await self._commit_and_broadcast(session)
 
 
     async def _record_risk_verdict(self, session, run: StrategyRun, day: date,
@@ -1944,11 +1951,26 @@ class PaperRunSupervisor:
         type: str, message: str, data: dict | None = None,
     ) -> None:
         await StrategyRunRepository(session).add_event(run.id, type, message, data)
+        session.info.setdefault(_PENDING_BROADCASTS, []).append((
+            user_id,
+            {"type": "strategy_event",
+             "event": {"run_id": str(run.id), "strategy_id": str(run.strategy_id),
+                       "type": type, "message": message, "data": data or {}}},
+        ))
+
+    async def _commit_and_broadcast(self, session) -> None:
+        """Commit first; only a committed event may reach a client.
+
+        Broadcasts are irreversible, DB writes are not. Same order as the
+        order route and the stop sweeper: an event pushed before commit can be
+        rolled back, leaving a client with an order REST cannot find.
+        """
+        await session.commit()
+        pending = session.info.pop(_PENDING_BROADCASTS, None)
+        if not pending:
+            return
         manager = getattr(self.app.state, "realtime", None)
-        if manager is not None:
-            await manager.broadcast_to_user(
-                user_id,
-                {"type": "strategy_event",
-                 "event": {"run_id": str(run.id), "strategy_id": str(run.strategy_id),
-                           "type": type, "message": message, "data": data or {}}},
-            )
+        if manager is None:
+            return
+        for user_id, payload in pending:
+            await manager.broadcast_to_user(user_id, payload)
