@@ -78,6 +78,10 @@ def envelope_for_weights(
         "universe": list(universe),
         "weights": dict(weights),
         "cash_floor": float(cash_floor),
+        # 上游契约 2026-12-04 起要求 constraints/evidence 两个字段必填；引擎
+        # 不声明约束、无证据可挂，给空值占位（契约允许空对象/空数组）。
+        "constraints": {},
+        "evidence": [],
         "producer": dict(ENGINE_PRODUCER),
     }
 

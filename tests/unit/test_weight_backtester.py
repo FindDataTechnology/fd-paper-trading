@@ -393,6 +393,8 @@ def test_cash_floor_from_contract_instance_is_honoured() -> None:
                 "universe": ["A", "CASH"],
                 "weights": {"A": 0.5},
                 "cash_floor": 0.5,
+                "constraints": {},
+                "evidence": [],
                 "producer": {"pack": "pack-strategy-lab", "skill": "weights"},
             }
         },

@@ -128,6 +128,8 @@ def _instance(**overrides) -> dict:
         "universe": ["600519", "000001", "CASH"],
         "weights": {"600519": 0.5, "000001": 0.3},
         "cash_floor": 0.2,
+        "constraints": {},
+        "evidence": [],
         "producer": {"pack": "pack-strategy-lab", "skill": "portfolio-weights"},
     }
     base.update(overrides)

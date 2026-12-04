@@ -1826,6 +1826,9 @@ class PaperRunSupervisor:
             "universe": list(universe),
             "weights": {s: float(w) for s, w in weights.items()},
             "cash_floor": float(cash_floor),
+            # 上游契约要求必填；引擎不声明约束，证据走 decision 记录本身。
+            "constraints": {},
+            "evidence": [],
             "producer": producer,
         }
         payload = {

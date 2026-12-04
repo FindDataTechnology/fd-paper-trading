@@ -4,7 +4,7 @@
   "upstream_package": "fd-quant",
   "upstream_version": "0.1.0",
   "upstream_paths_hint": "fd-quant/{fd_quant/contracts/models.py,schemas/*.json}",
-  "pinned_at": "2026-11-11",
+  "pinned_at": "2026-12-05",
   "required_api": [
     "SUPPORTED_SCHEMA_VERSION",
     "WEIGHT_SUM_TOLERANCE",
@@ -31,8 +31,8 @@
     {
       "vendored": "fd_quant/contracts/models.py",
       "upstream": "fd_quant/contracts/models.py",
-      "bytes": 48497,
-      "sha256": "9a3323e314b0416ea2a60afbd7c26d109da8bb5d114e1d15b4f601b1e578350e"
+      "bytes": 49640,
+      "sha256": "8d5bab740dd65b9ebc5555e7c62d341c2d394acbf6e869eacec005d922b09c06"
     },
     {
       "vendored": "fd_quant/contracts/unsourced.py",
