@@ -10,9 +10,19 @@ is that they drive the same HTTP path a client does.
 
 from decimal import Decimal
 
+from fd_paper_trading.marketdata import SimulatedMarketDataProvider
+from fd_paper_trading.marketdata.provider import Quote
+
 
 def _dec(v) -> Decimal:
     return Decimal(str(v))
+
+
+class _LowQuoteProvider(SimulatedMarketDataProvider):
+    """Quote pinned below the test's stop price (default AAPL is ~270)."""
+
+    async def get_quote(self, symbol):
+        return Quote(instrument_id="AAPL.SIM", bid=Decimal("30"), ask=Decimal("30"))
 
 
 async def test_same_client_order_id_creates_one_order_only(
@@ -46,7 +56,7 @@ async def test_same_client_order_id_creates_one_order_only(
 
 
 async def test_stop_trigger_respects_buying_power(
-    client, auth_headers, create_account, place_order
+    client, auth_headers, create_account, place_order, app
 ):
     """A gap through a resting stop must be rejected, not filled into negative cash.
 
@@ -54,6 +64,13 @@ async def test_stop_trigger_respects_buying_power(
     (reserves 5,000). A gap to 60 makes the fill 6,000 — more cash than exists.
     """
     h = await auth_headers("alice@example.com")
+    # The quote is scripted low (below the stop) so the reservation is at the
+    # stop price (100×50 = 5,000 + commission ≈ 5,001.25); the shared provider's
+    # deterministic AAPL quote (~270) would reserve max(stop, ask) ≈ 27,000 and
+    # reject at placement instead, which is not the gap-trigger this test is about.
+    provider = _LowQuoteProvider()
+    app.state.market_data_provider = provider
+    app.state.execution_service.provider = provider
     # 5,050 not 5,000: placement now reserves the fee-inclusive amount at the
     # stop price (100×50 = 5,000 + commission ≈ 5,001.25), so a bare 5,000 would
     # be rejected at *placement* rather than at the gap trigger this test is about.

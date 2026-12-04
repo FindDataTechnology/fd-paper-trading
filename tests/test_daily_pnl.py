@@ -31,15 +31,23 @@ from fd_paper_trading.persistence.models import Fill, Position
 
 #: Sell fees the ledger now subtracts from realized PnL (change
 #: paper-fees-and-t1-settlement). Realized is *net*: gross minus commission and
-#: stamp tax on the sell notional. Tests derive the expected net rather than
-#: hard-coding 400, so a rate change does not silently break them.
+#: stamp tax on the sell notional. Stamp tax is A-share-only (change
+#: fix-multi-asset-cost-and-currency): AAPL is US equity, so no stamp tax.
+#: Tests derive the expected net rather than hard-coding 400, so a rate change
+#: does not silently break them.
 _COMMISSION = Decimal("0.00025")
 _STAMP = Decimal("0.0005")
 
 
-def _net_realized(gross: Decimal, sell_qty: Decimal, sell_price: Decimal) -> Decimal:
+def _net_realized(
+    gross: Decimal,
+    sell_qty: Decimal,
+    sell_price: Decimal,
+    asset_class: str = "us_equity",
+) -> Decimal:
     notional = sell_qty * sell_price
-    return gross - notional * _COMMISSION - notional * _STAMP
+    stamp = notional * _STAMP if asset_class == "cn_equity" else Decimal(0)
+    return gross - notional * _COMMISSION - stamp
 
 
 class ScriptedProvider(SimulatedMarketDataProvider):
