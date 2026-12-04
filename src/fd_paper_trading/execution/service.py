@@ -770,7 +770,7 @@ class PaperExecutionService:
         # averaged position (change paper-fees-and-t1-settlement, design D6). On
         # a buy it is zero; on a sell it is Σ (effective_price - lot cost) × taken,
         # minus this sell's own commission and stamp tax.
-        realized = Decimal(0)
+        realized: Decimal | None = Decimal(0)
         if side == OrderSide.SELL and lots:
             consumptions = consume_fifo(
                 [self._lot_view(lot) for lot in lots], qty
@@ -789,6 +789,14 @@ class PaperExecutionService:
                 take = lot.remaining if lot.remaining <= remaining else remaining
                 lot.remaining -= take
                 remaining -= take
+        elif side == OrderSide.SELL:
+            # Legacy position with no lot rows (predates lots, design D5): same
+            # caliber as the lot path — gross (effective_price - avg_price) ×
+            # qty minus this sell's commission and stamp tax. Leaving 0 here
+            # skipped _update_position's fallback and recorded a zero PnL.
+            realized = (effective_price - position.avg_price) * qty - (
+                fill_cost.commission + fill_cost.stamp_tax
+            )
         elif side == OrderSide.BUY:
             # One lot per buy, its unit cost including the buy's commission so a
             # later sell's PnL is net of what it cost to acquire.
@@ -806,8 +814,9 @@ class PaperExecutionService:
             ))
 
         # The averaged position still drives the positions view; only its realized
-        # figure is taken from the FIFO result so the two do not disagree.
-        self._update_position(position, side, qty, effective_price, realized)
+        # figure is taken from the FIFO result so the two do not disagree. Take
+        # the return value so Fill and Position record the same, resolved number.
+        realized = self._update_position(position, side, qty, effective_price, realized)
 
         account.cash_balance += fill_cost.cash_delta
 
