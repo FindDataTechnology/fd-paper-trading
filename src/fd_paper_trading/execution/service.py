@@ -243,40 +243,52 @@ class PaperExecutionService:
             stop_price=stop_price,
             status=OrderStatus.PENDING,
         )
-        session.add(order)
-        await session.flush()
+        # The PENDING row and the fill are one atomic unit: a rejection inside
+        # _apply_fill (T+1 / oversell) must not leave a never-filled order
+        # behind, because PENDING counts toward the open-order and daily caps
+        # and the runner commits after catching the rejection.
+        try:
+            async with session.begin_nested():
+                session.add(order)
+                await session.flush()
 
-        result = self.fill_engine.compute_fill(
-            quote, side, order_type, quantity, limit_price, stop_price
-        )
-
-        if result.fills:
-            for price, qty in result.fills:
-                await self._apply_fill(
-                    session, account, order, instrument_id, symbol, side, qty, price,
-                    trade_date=trade_date, instrument=instrument, provenance=provenance,
+                result = self.fill_engine.compute_fill(
+                    quote, side, order_type, quantity, limit_price, stop_price
                 )
-            order.filled_quantity = result.filled_quantity
-            order.avg_fill_price = result.avg_fill_price
-            order.status = (
-                OrderStatus.FILLED
-                if result.filled_quantity >= quantity
-                else OrderStatus.PARTIALLY_FILLED
-            )
-            if order_type in (OrderType.STOP, OrderType.STOP_LIMIT):
-                # A stop whose trigger condition already holds at placement
-                # (quote gapped through the stop) fires immediately — recorded
-                # as triggered, never as "resting then magic-filled".
-                from datetime import datetime, timezone
 
-                order.triggered_at = datetime.now(timezone.utc)
-        elif result.status == "OPEN":
-            order.status = OrderStatus.OPEN  # resting limit / untriggered stop
-        else:
-            order.status = OrderStatus.REJECTED
-            order.reject_reason = "execution engine rejected order"
+                if result.fills:
+                    for price, qty in result.fills:
+                        await self._apply_fill(
+                            session, account, order, instrument_id, symbol, side, qty, price,
+                            trade_date=trade_date, instrument=instrument, provenance=provenance,
+                        )
+                    order.filled_quantity = result.filled_quantity
+                    order.avg_fill_price = result.avg_fill_price
+                    order.status = (
+                        OrderStatus.FILLED
+                        if result.filled_quantity >= quantity
+                        else OrderStatus.PARTIALLY_FILLED
+                    )
+                    if order_type in (OrderType.STOP, OrderType.STOP_LIMIT):
+                        # A stop whose trigger condition already holds at placement
+                        # (quote gapped through the stop) fires immediately — recorded
+                        # as triggered, never as "resting then magic-filled".
+                        from datetime import datetime, timezone
 
-        await session.flush()
+                        order.triggered_at = datetime.now(timezone.utc)
+                elif result.status == "OPEN":
+                    order.status = OrderStatus.OPEN  # resting limit / untriggered stop
+                else:
+                    order.status = OrderStatus.REJECTED
+                    order.reject_reason = "execution engine rejected order"
+
+                await session.flush()
+        except OrderRejected:
+            # Savepoint rollback expunged the order and expired the account;
+            # expire_on_commit=False means callers (the strategy runner reuses
+            # this object across signals) would otherwise trust stale cash.
+            await session.refresh(account)
+            raise
         return order
 
     async def _check_position_cap(
