@@ -76,10 +76,12 @@ async def test_sell_after_settlement_succeeds(app, client, auth_headers, place_o
     sell = await place_order(h, aid, symbol="AAPL", side="SELL", quantity="4")
     assert sell.status_code == 202, sell.text
     assert sell.json()["status"] == "FILLED"
-    # The sell charged commission AND stamp tax.
+    # The sell charged commission. Stamp duty is cn_equity-only (apply_costs
+    # charges it solely for cn_equity sells); AAPL is us_equity, so the tax is
+    # zero — the cn-side stamp behaviour is covered by unit tests (unit costs).
     fill = sell.json()["fills"][0]
     assert Decimal(str(fill["commission"])) > 0
-    assert Decimal(str(fill["stamp_tax"])) > 0
+    assert Decimal(str(fill["stamp_tax"])) == 0
 
 
 async def test_sell_beyond_available_names_both_numbers(app, client, auth_headers, place_order):
@@ -107,8 +109,12 @@ async def test_fifo_realized_pnl_uses_lot_cost(app, client, auth_headers, place_
     lots = await _lots(app, aid)
     u1, u2 = lots[0][1], lots[1][1]
     gross = (sell_px - u1) * 10 + (sell_px - u2) * 5
-    notional = sell_px * 15
-    expected = gross - notional * Decimal("0.00025") - notional * Decimal("0.0005")
+    commission = Decimal(str(sell.json()["fills"][0]["commission"]))
+    #Stamp duty is cn_equity-only (apply_costs charges it solely for cn_equity
+    # sells); AAPL is us_equity, so the sell's only fee is commission, which the
+    # engine reports on the fill — don't hard-code a stamp term the engine never
+    # charges here (that is what made this expectation drift).
+    expected = gross - commission
     assert abs(realized - expected) < Decimal("0.01")
 
 

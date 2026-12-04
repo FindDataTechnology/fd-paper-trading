@@ -19,7 +19,9 @@ async def test_resting_limit_is_open_then_cancellable(
         )
     ).json()
     assert placed["status"] == "OPEN"
-    assert placed["filled_quantity"] == "0"
+    # Quantities serialize as scale-8 decimal strings from the ledger; compare
+    # numerically (suite convention), never on the scaled string form.
+    assert Decimal(str(placed["filled_quantity"])) == Decimal("0")
 
     # No position opened; the order appears under ?status=OPEN.
     assert (await client.get(f"/api/v1/accounts/{aid}/positions", headers=h)).json() == []
@@ -52,7 +54,7 @@ async def test_crossing_limit_fills_immediately_and_opens_position(
         )
     ).json()
     assert filled["status"] == "FILLED"
-    assert filled["filled_quantity"] == "10"
+    assert Decimal(str(filled["filled_quantity"])) == Decimal("10")
 
     positions = (await client.get(f"/api/v1/accounts/{aid}/positions", headers=h)).json()
     assert any(
