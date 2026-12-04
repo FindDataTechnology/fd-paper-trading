@@ -585,3 +585,68 @@ def test_costs_reduce_final_equity_and_are_summarised() -> None:
     assert charged.cost_summary is not None
     assert Decimal(charged.cost_summary["total_fees"]) > 0
     assert charged.equity_points[-1][1] < free.equity_points[-1][1]
+
+
+def test_walk_forward_weight_costs_reduce_equity_and_summarised():
+    """run_walk_forward_weight with a cost model lowers final equity and returns cost_summary.
+
+    Before the fix, walk-forward ignored the costs parameter and returned identical
+    results whether costs were enabled or not, while recording cost_config.enabled=true.
+    This test fails on the old implementation and passes after the fix.
+    """
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    from unittest.mock import patch
+
+    from fd_paper_trading.strategy import walk_forward as wf_mod
+    from fd_paper_trading.strategy.walk_forward import run_walk_forward_weight
+    from fd_paper_trading.strategy.spec import WeightSpec
+    from fd_paper_trading.execution.costs import CostModel
+
+    spec = WeightSpec(
+        kind="weight", universe=["A", "B"],
+        rebalance={"every_n_bars": 1},
+        weights_series={"2026-01-01": {"A": 0.5, "B": 0.5}},
+    )
+
+    def bar(day: str, close: str) -> Bar:
+        ts = int(datetime.fromisoformat(day).replace(
+            tzinfo=timezone.utc).timestamp())
+        return Bar(ts=ts, open=Decimal(close), high=Decimal(close),
+                   low=Decimal(close), close=Decimal(close), volume=Decimal("0"))
+
+    # 16 weekdays from 2026-01-01; prices drift so the stitched curve moves.
+    days = ["2026-01-%02d" % d for d in (1, 2, 5, 6, 7, 8, 9, 12,
+                                         13, 14, 15, 16, 19, 20, 21, 22)]
+    bars_a = [bar(d, str(10 + 0.1 * i)) for i, d in enumerate(days)]
+    bars_b = [bar(d, str(20 - 0.1 * i)) for i, d in enumerate(days)]
+    bars_by_symbol = {"A": bars_a, "B": bars_b}
+
+    plan = {
+        "windows": [
+            {"train_start": days[0], "train_end": days[7],
+             "test_start": days[8], "test_end": days[11]},
+            {"train_start": days[0], "train_end": days[11],
+             "test_start": days[12], "test_end": days[15]},
+        ],
+    }
+    with patch.object(
+        wf_mod.compute_plane, "split_walk_forward_windows", return_value=plan
+    ):
+        result_no_cost = asyncio.run(run_walk_forward_weight(
+            spec, bars_by_symbol, Decimal(100000),
+            train_window=8, test_window=4, step=4,
+        ))
+        result_with_cost = asyncio.run(run_walk_forward_weight(
+            spec, bars_by_symbol, Decimal(100000),
+            train_window=8, test_window=4, step=4,
+            costs=CostModel(enabled=True, slippage_bps=Decimal(10)),
+        ))
+
+    # With costs, final equity MUST be lower (fees paid)
+    assert result_with_cost.combined_stats["final_equity"] < result_no_cost.combined_stats["final_equity"]
+    # cost_summary MUST be present and have fees > 0
+    assert result_with_cost.cost_summary is not None
+    assert Decimal(result_with_cost.cost_summary["total_fees"]) > 0
+    # Without costs, cost_summary MUST be None (preserving pre-cost record shape)
+    assert result_no_cost.cost_summary is None
