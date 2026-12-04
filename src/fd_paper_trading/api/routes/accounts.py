@@ -34,8 +34,15 @@ async def _get_owned_account(
     account_id: uuid.UUID,
     user_id: uuid.UUID,
     session: AsyncSession,
+    *,
+    for_update: bool = False,
 ) -> Account:
-    account = await AccountRepository(session).get_for_user(account_id, user_id)
+    # Money-writing routes must pass for_update=True: the balance is read,
+    # changed in Python and committed, so an unlocked read loses a concurrent
+    # fill's debit (Postgres READ COMMITTED; SQLite ignores FOR UPDATE).
+    account = await AccountRepository(session).get_for_user(
+        account_id, user_id, for_update=for_update
+    )
     if account is None:
         raise APIError("not_found", "Account not found", 404)
     return account
@@ -86,7 +93,7 @@ async def deposit(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> Account:
-    account = await _get_owned_account(account_id, user.id, session)
+    account = await _get_owned_account(account_id, user.id, session, for_update=True)
     try:
         await AccountService(session, settings=request.app.state.settings).deposit(account, payload.amount)
     except ValueError as exc:
@@ -103,7 +110,7 @@ async def reset_account(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> Account:
-    account = await _get_owned_account(account_id, user.id, session)
+    account = await _get_owned_account(account_id, user.id, session, for_update=True)
     await AccountService(session, settings=request.app.state.settings).reset(account, payload.starting_balance)
     await session.commit()
     return account
