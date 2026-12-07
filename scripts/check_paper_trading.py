@@ -17,11 +17,13 @@
 本仓**（`policy_runs` 属于 fd-open-data-mcp 的控制面），所以本脚本不声称覆盖它——
 少说一层比假装覆盖更诚实。
 
-三档结论，取最坏的一档作为退出码：
+三档结论（通过 stdout/JSON 输出），**跑通即 exit 0**：
 
 - `tradable` —— 策略的标的都有价且活着；run 都在推进；
 - `degraded` —— 没有硬拒，但有已声明的缺口（如场外基金无交易所价）或未被 cat 覆盖的标的；
 - `blocked` —— 至少一个标的下单会被拒，或至少一条 live run 在空转。
+
+退出码：0=跑通（含三档判词）、1=自测失败、2=判不出（异常/取数失败）
 
 ## 判据归属（为什么不是又打一遍同样的逻辑）
 
@@ -213,9 +215,11 @@ async def _amain(args: argparse.Namespace) -> int:
         if overall == BLOCKED:
             print("下一步：先看上面 blocked 那一层的成因——数据层是采集/封禁，"
                   "执行层就分「runner 卡了」（重启）与「数据停了」（修采集，重启没用）。")
-    # blocked 与 degraded 都退 1（"能不能交易"这个问题的答案是"不能全通"），
-    # 与另两条闸的 0/1/2 口径一致；判不出已在上面退 2。
-    return 0 if overall == TRADABLE else 1
+    # 跑通即 exit 0（即使判词是 blocked）。判词红通过 stdout/JSON 表达，由 chain-probes-gate
+    # 读判词（gate 已有 expected_red 机制）。把判词红当作业失败会让 k8s Job 标 Failed、
+    # CronJob.lastSuccessfulTime 永不更新 → 上下游监控误判「读者停跑」。
+    # 判不出已在上面退 2。
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
