@@ -591,3 +591,67 @@ async def test_backtest_rejects_out_of_range_trading_rules(client, auth_headers)
         headers=headers,
     )
     assert r.status_code == 422, r.text
+
+
+# ---------------------------------------------------------------------------
+# Backtest tear-sheet (change: backtest-tearsheet-and-scan)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_tearsheet_html_is_deterministic_and_offline(client, auth_headers, app):
+    """同一 run 重跑 tear-sheet：摘要一致、HTML 一致、无外链；JSON 形态是同一份数字。"""
+    from fd_paper_trading.strategy.tearsheet import digest
+
+    headers = await auth_headers()
+    sid = await _make_strategy(client, headers, spec=_RULES_DCA_SPEC)
+    app.state.market_data_provider = _LimitPathProvider([10.00, 11.00, 10.50, 10.80])
+    run = await _start_backtest(client, headers, sid)
+    done = await _wait_terminal_spaced(client, headers, run["id"])
+    assert done["status"] == "COMPLETED", done.get("error")
+
+    r1 = await client.get(
+        f"/api/v1/strategy-runs/{run['id']}/tearsheet", headers=headers
+    )
+    assert r1.status_code == 200, r1.text
+    assert r1.headers["content-type"].startswith("text/html")
+    assert "回测 Tear-sheet" in r1.text
+    assert "http://" not in r1.text and "https://" not in r1.text
+    assert "净值曲线" in r1.text and "月度收益热力" in r1.text
+    d1 = r1.headers["x-tearsheet-digest"]
+
+    r2 = await client.get(
+        f"/api/v1/strategy-runs/{run['id']}/tearsheet", headers=headers
+    )
+    assert r2.headers["x-tearsheet-digest"] == d1
+    assert r2.text == r1.text
+
+    rj = await client.get(
+        f"/api/v1/strategy-runs/{run['id']}/tearsheet?format=json", headers=headers
+    )
+    assert rj.status_code == 200, rj.text
+    spec = rj.json()
+    assert spec["schema"] == "fd-paper-trading.tearsheet.v1"
+    assert rj.headers["x-tearsheet-digest"] == digest(spec) == d1
+    assert len(spec["equity"]["points"]) == len(done["equity_points"])
+    assert spec["kpis"]["trade_count"] == done["stats"]["trade_count"]
+    assert spec["run"]["window"]["start"] == done["params"]["start"]
+
+    bad = await client.get(
+        f"/api/v1/strategy-runs/{run['id']}/tearsheet?format=pdf", headers=headers
+    )
+    assert bad.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_tearsheet_requires_run_ownership(client, auth_headers):
+    headers = await auth_headers()
+    sid = await _make_strategy(client, headers, spec=_RULES_DCA_SPEC)
+    run = await _start_backtest(client, headers, sid)
+    await _wait_terminal_spaced(client, headers, run["id"])
+
+    other = await auth_headers(email="other@example.com")
+    r = await client.get(
+        f"/api/v1/strategy-runs/{run['id']}/tearsheet", headers=other
+    )
+    assert r.status_code == 404

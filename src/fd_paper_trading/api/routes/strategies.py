@@ -13,6 +13,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...auth.dependencies import get_current_user, get_session
@@ -53,6 +54,11 @@ from ...strategy import (
 )
 from ...strategy.risk_overlay import RiskConfig
 from ...strategy.simulation_profile import build_profile, simulation_terms
+from ...strategy.tearsheet import (
+    build_tearsheet_spec,
+    digest as tearsheet_digest,
+    render_tearsheet_html,
+)
 from ...strategy.trading_rules import TradingRules
 from ...strategy.run_comparison import compare_runs, run_window
 from ...strategy.benchmarks import (
@@ -945,6 +951,46 @@ async def get_strategy_run(
     )).scalars().all()
     out.order_intents = [OrderIntentOut.model_validate(r) for r in rows]
     return out
+
+
+@router.get("/strategy-runs/{run_id}/tearsheet")
+async def get_strategy_run_tearsheet(
+    run_id: uuid.UUID,
+    format: str = "html",
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Deterministic tear-sheet for one run (change: backtest-tearsheet-and-scan).
+
+    Default returns a single-file offline HTML report; ``?format=json`` returns
+    the underlying spec. Both carry ``X-Tearsheet-Digest`` (SHA-256 of the
+    canonical JSON) — the same run always yields the same digest, so a changed
+    digest is a changed report, not a re-render timestamp.
+    """
+    if format not in ("html", "json"):
+        raise APIError("invalid_format", "format must be 'html' or 'json'", 400)
+    run = await StrategyRunRepository(session).get_for_user(run_id, user.id)
+    if run is None:
+        raise APIError("not_found", "Strategy run not found", 404)
+    points = await StrategyRunRepository(session).list_equity_points(run.id)
+    record = {
+        "id": run.id,
+        "mode": run.mode,
+        "status": run.status,
+        "strategy_version": run.strategy_version,
+        "params": run.params or {},
+        "stats": run.stats,
+        "equity_points": points,
+        "benchmark_results": run.benchmark_results,
+        "walkforward_windows": run.walkforward_windows,
+        "cost_config": run.cost_config,
+        "cost_summary": run.cost_summary,
+    }
+    spec = build_tearsheet_spec(record)
+    headers = {"X-Tearsheet-Digest": tearsheet_digest(spec)}
+    if format == "json":
+        return JSONResponse(spec, headers=headers)
+    return HTMLResponse(render_tearsheet_html(spec), headers=headers)
 
 
 @router.get("/strategy-runs/{run_id}/comparison/{other_run_id}")
