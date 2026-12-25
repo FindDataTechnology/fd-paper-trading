@@ -655,3 +655,81 @@ async def test_tearsheet_requires_run_ownership(client, auth_headers):
         f"/api/v1/strategy-runs/{run['id']}/tearsheet", headers=other
     )
     assert r.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Vectorised parameter scan with top-K event-driven verification
+# (change: backtest-tearsheet-and-scan)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_param_scan_uses_vectorized_kernel_and_verifies_top_k(
+    client, auth_headers, app
+):
+    """零成本 + 无规则 + sma_cross：走批量内核，Top-K 回代事件驱动复核且 parity 为真。"""
+    headers = await auth_headers()
+    spec = {
+        "kind": "template", "template": "sma_cross", "symbol": "600519.SH",
+        "params": {"fast": 2, "slow": 6, "quantity": 100},
+    }
+    sid = await _make_strategy(client, headers, spec=spec)
+    closes = [10, 11, 12, 11, 10, 9, 10, 11, 12, 13, 12, 11,
+              10, 9, 10, 11, 12, 13, 14, 13, 12]
+    app.state.market_data_provider = _LimitPathProvider(closes)
+
+    r = await client.post(
+        f"/api/v1/strategies/{sid}/backtests",
+        json={**_window(), "param_grid": {"fast": [2, 3], "slow": [6, 8, 10]},
+              "sort_by": "sharpe"},
+        headers=headers,
+    )
+    assert r.status_code == 202, r.json()
+    done = await _wait_terminal_spaced(client, headers, r.json()["id"])
+    assert done["status"] == "COMPLETED", done.get("error")
+
+    engine = done["params"]["scan_engine"]
+    assert engine["engine"] == "vectorized"
+    assert engine["parity_ok"] is True, engine["parity_mismatches"]
+    assert engine["verified_top_k"] == 5  # 6 combos, top-5 re-run event-driven
+    assert engine["max_final_equity_rel_diff"] <= 1e-9
+
+    rows = done["scan_results"]
+    assert len(rows) == 6
+    assert sum(1 for row in rows if row.get("verified")) == 5
+    assert all("stats" in row and "params" in row for row in rows)
+    # sorted by sharpe descending, None last
+    sharpes = [(row.get("stats") or {}).get("sharpe") for row in rows]
+    non_null = [s for s in sharpes if s is not None]
+    assert non_null == sorted(non_null, reverse=True)
+    assert sharpes == sorted(sharpes, key=lambda s: (s is None, -(s or 0)))
+
+
+@pytest.mark.asyncio
+async def test_param_scan_falls_back_to_event_driven_with_rules(
+    client, auth_headers, app
+):
+    """启用 A 股规则层时内核不适用（它不模拟规则），必须回到事件驱动且标注 engine。"""
+    headers = await auth_headers()
+    spec = {
+        "kind": "template", "template": "sma_cross", "symbol": "600519.SH",
+        "params": {"fast": 2, "slow": 6, "quantity": 100},
+    }
+    sid = await _make_strategy(client, headers, spec=spec)
+    closes = [10, 11, 12, 11, 10, 9, 10, 11, 12, 13, 12, 11,
+              10, 9, 10, 11, 12, 13, 14, 13, 12]
+    app.state.market_data_provider = _LimitPathProvider(closes)
+
+    r = await client.post(
+        f"/api/v1/strategies/{sid}/backtests",
+        json={**_window(), "param_grid": {"fast": [2, 3], "slow": [6, 8]},
+              "trading_rules": {"enabled": True, "lot_size": 100}},
+        headers=headers,
+    )
+    assert r.status_code == 202, r.json()
+    done = await _wait_terminal_spaced(client, headers, r.json()["id"])
+    assert done["status"] == "COMPLETED", done.get("error")
+    assert done["params"]["scan_engine"]["engine"] == "event_driven"
+    rows = done["scan_results"]
+    assert len(rows) == 4
+    assert all(row.get("verified") is None for row in rows)

@@ -54,6 +54,13 @@ from ...strategy import (
 )
 from ...strategy.risk_overlay import RiskConfig
 from ...strategy.simulation_profile import build_profile, simulation_terms
+from ...strategy.scan_kernel import (
+    PARITY_TOLERANCE,
+    ScanKernelUnsupported,
+    parity_check as scan_parity_check,
+    scan_template as kernel_scan_template,
+    supports as kernel_supports,
+)
 from ...strategy.tearsheet import (
     build_tearsheet_spec,
     digest as tearsheet_digest,
@@ -89,6 +96,8 @@ router = APIRouter(tags=["strategies"])
 
 #: 扫描组合数上限（design D6：笛卡尔积的风险是量级性的）
 DEFAULT_PARAM_GRID_LIMIT = 50
+#: 向量化扫描后回代事件驱动复核的 Top-K 数量（change: backtest-tearsheet-and-scan）
+SCAN_VERIFY_TOP_K = 5
 
 
 def _validate_spec_for_user(raw: object, user: User):
@@ -385,10 +394,8 @@ def _series_ref_params(coverage: dict) -> dict:
     return {}
 
 
-async def _replay_single_symbol(app, run, spec, start: date, end: date, costs=None,
-                                risk=None, rules=None):
-    """The single-symbol path: one series through ``on_bar(ctx)``."""
-    evaluator = build_evaluator(spec)
+async def _load_single_symbol_bars(app, run, spec, start: date, end: date):
+    """Fetch + gate + look-ahead-check one symbol's window (shared by replay and scan)."""
     days = (end - start).days + 1
     coverage = await _check_coverage(app, spec.symbol, start, end)
     if coverage is not None:
@@ -403,6 +410,14 @@ async def _replay_single_symbol(app, run, spec, start: date, end: date, costs=No
     # 装载后断言（design D3 的第一处）：整体数据不得超出窗口末端。
     _assert_no_lookahead([_bar_date(b).isoformat() for b in bars],
                          end.isoformat(), where=f"symbol {spec.symbol}")
+    return bars
+
+
+async def _replay_single_symbol(app, run, spec, start: date, end: date, costs=None,
+                                risk=None, rules=None):
+    """The single-symbol path: one series through ``on_bar(ctx)``."""
+    evaluator = build_evaluator(spec)
+    bars = await _load_single_symbol_bars(app, run, spec, start, end)
     provider = getattr(app.state, "market_data_provider", None)
     _get_instrument = getattr(provider, "get_instrument", None)
     inst = _get_instrument(spec.symbol) if _get_instrument else None
@@ -626,18 +641,85 @@ async def _run_param_scan(app, run, spec, start, end, initial_cash, cost_model, 
             "declared parameter space to sweep"
         )
 
-    matrix: list[dict] = []
-    for combo in combos:
-        merged = {**spec.params, **combo}
-        scanned = validate_spec({
-            "kind": spec.kind, "template": spec.template,
-            "symbol": spec.symbol, "params": merged,
-        })
-        result = await _replay_single_symbol(app, run, scanned, start, end, cost_model,
-                                             rules=rules)
-        matrix.append({"params": combo, "stats": result.stats})
-
     from ...strategy.walk_forward import sort_matrix
+
+    # Two-stage scan (change: backtest-tearsheet-and-scan). The batch kernel
+    # ranks all combinations over shared indicator arrays; the top-K are then
+    # re-run through the reference event-driven replay and those numbers
+    # replace the kernel's. Only admitted when the kernel is exact for this
+    # request (zero cost, no rules, supported template) — otherwise the old
+    # event-driven loop below runs unchanged.
+    vectorized_ok = (
+        not cost_model.enabled
+        and (rules is None or not rules.enabled)
+        and kernel_supports(spec.template)
+    )
+    matrix: list[dict] = []
+    engine_info: dict = {"engine": "event_driven"}
+
+    if vectorized_ok:
+        bars = await _load_single_symbol_bars(app, run, spec, start, end)
+        try:
+            rows = kernel_scan_template(spec, bars, initial_cash, grid)
+        except ScanKernelUnsupported:
+            rows = None
+        if rows is not None:
+            matrix = [
+                {"params": r["params"], "stats": r["stats"], "verified": False}
+                for r in rows
+            ]
+            top = sort_matrix(matrix, sort_by)[:SCAN_VERIFY_TOP_K]
+            worst_rel = 0.0
+            worst_ret = 0.0
+            mismatches: list[dict] = []
+            for row in top:
+                merged = {**spec.params, **row["params"]}
+                scanned = validate_spec({
+                    "kind": spec.kind, "template": spec.template,
+                    "symbol": spec.symbol, "params": merged,
+                })
+                result = await _replay_single_symbol(
+                    app, run, scanned, start, end, cost_model, rules=rules
+                )
+                pc = scan_parity_check(row["stats"], result.stats)
+                if pc["final_equity_rel_diff"] is not None:
+                    worst_rel = max(worst_rel, pc["final_equity_rel_diff"])
+                if pc["total_return_abs_diff"] is not None:
+                    worst_ret = max(worst_ret, pc["total_return_abs_diff"])
+                if not pc["ok"]:
+                    mismatches.append({
+                        "params": row["params"],
+                        "kernel": row["stats"],
+                        "event_driven": result.stats,
+                        "check": pc,
+                    })
+                # The event-driven replay is the reference: its numbers win
+                # even when the parity check flags a difference.
+                row["stats"] = result.stats
+                row["verified"] = True
+            engine_info = {
+                "engine": "vectorized",
+                "verified_top_k": len(top),
+                "verify_top_k_cap": SCAN_VERIFY_TOP_K,
+                "parity_tolerance": PARITY_TOLERANCE,
+                "max_final_equity_rel_diff": worst_rel,
+                "max_total_return_abs_diff": worst_ret,
+                "parity_ok": not mismatches,
+                "parity_mismatches": mismatches[:SCAN_VERIFY_TOP_K],
+            }
+
+    if not matrix:
+        for combo in combos:
+            merged = {**spec.params, **combo}
+            scanned = validate_spec({
+                "kind": spec.kind, "template": spec.template,
+                "symbol": spec.symbol, "params": merged,
+            })
+            result = await _replay_single_symbol(app, run, scanned, start, end,
+                                                 cost_model, rules=rules)
+            matrix.append({"params": combo, "stats": result.stats})
+
+    run.params = {**(run.params or {}), "scan_engine": engine_info}
     run.param_grid = grid
     run.scan_results = sort_matrix(matrix, sort_by)
     # 机读的样本内标注：最佳组最容易被误读为推荐，故标注是数据而非文档。
