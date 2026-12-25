@@ -30,6 +30,12 @@ from .ctx import Signal, StrategyContext
 from .risk_overlay import CooldownState, RiskConfig, evaluate_bar_overlay
 from .spec import CodeSpec, StrategySpec, TemplateSpec
 from .templates import make_evaluator
+from .trading_rules import (
+    TradingRules,
+    entry_block_reason,
+    size_order,
+    with_min_commission,
+)
 # The evaluator contract lives in a light module so the per-bar sandbox worker
 # does not import this file (and its pydantic spec chain) on every spawn.
 from .contracts import BarEvaluator, EvaluationError  # noqa: F401
@@ -118,6 +124,20 @@ def _fill_price(signal: Signal, bar: Bar) -> Decimal | None:
     return signal.limit_price if bar.high >= signal.limit_price else None
 
 
+def _record_rule_skip(
+    skips: list[dict] | None, bar: Bar, side: str, reason: str, quantity: Decimal
+) -> None:
+    """One rule-blocked signal → a machine-readable record (never a silent drop)."""
+    if skips is None:
+        return
+    skips.append({
+        "date": _bar_date(bar).isoformat(),
+        "side": side,
+        "reason": reason,
+        "quantity": str(quantity),
+    })
+
+
 def _apply_signal(
     portfolio: _Portfolio,
     signal: Signal,
@@ -125,6 +145,10 @@ def _apply_signal(
     costs: CostModel | None = None,
     totals: CostTotals | None = None,
     asset_class: str = "cn_equity",
+    rules: TradingRules | None = None,
+    prev_close: Decimal | None = None,
+    rule_skips: list[dict] | None = None,
+    symbol: str = "",
 ) -> None:
     """Fill one signal against the bar, applying the cost model when enabled.
 
@@ -132,11 +156,17 @@ def _apply_signal(
     a buy that fits at the raw price but not after slippage and commission must
     be skipped, otherwise the simulated cash could go negative — a state the
     live ledger cannot reach, which would make backtest and live incomparable.
+
+    ``rules`` (change: backtest-ashare-rules) is the optional A-share trading
+    rules layer: suspension / price-limit blocks, board-lot rounding,
+    participation cap and minimum commission. ``None`` or disabled leaves every
+    code path exactly as it was before the rules existed.
     """
     price = _fill_price(signal, bar)
     if price is None:
         return  # limit not crossed — expires at bar end
     model = costs or CostModel()
+    active_rules = rules if (rules is not None and rules.enabled) else None
     if signal.side == "SELL":
         # T+1 (change paper-fees-and-t1-settlement) restricts selling shares
         # bought on *this* bar. It only bites when there is a long position to
@@ -151,20 +181,38 @@ def _apply_signal(
                 return  # nothing settled to sell — same-day round trip refused
         else:
             qty = signal.quantity
-        fill = apply_costs(
-            side="SELL", quantity=qty, price=price, model=model,
-            asset_class=asset_class,
-        )
     else:
-        fill = apply_costs(
-            side="BUY", quantity=signal.quantity, price=price, model=model,
-            asset_class=asset_class,
+        qty = signal.quantity
+
+    if active_rules is not None:
+        block = entry_block_reason(
+            active_rules, side=signal.side, bar=bar,
+            prev_close=prev_close, symbol=symbol,
         )
+        if block is not None:
+            _record_rule_skip(rule_skips, bar, signal.side, block, qty)
+            return
+        qty, size_reason = size_order(
+            active_rules, side=signal.side, quantity=qty,
+            held=portfolio.position, bar=bar,
+        )
+        if size_reason is not None:
+            _record_rule_skip(rule_skips, bar, signal.side, size_reason, qty)
+            return
+
+    fill = apply_costs(
+        side=signal.side, quantity=qty, price=price, model=model,
+        asset_class=asset_class,
+    )
+    if active_rules is not None and model.enabled:
+        # 最低佣金是"费用"不是"能不能成交"：成本模型启用时才生效（模型关着时
+        # 费用恒为零是它的既有声明，规则层不改这个事实）。
+        fill = with_min_commission(fill, active_rules.min_commission)
     if signal.side == "BUY":
         if fill.notional + fill.commission > portfolio.cash:
             return  # unaffordable buy skipped
-        signed = signal.quantity
-        portfolio.bought_today += signal.quantity
+        signed = qty
+        portfolio.bought_today += qty
     else:
         signed = -qty
     portfolio.trade_count += 1
@@ -222,6 +270,12 @@ class BacktestResult:
     #: when no overlay was configured (record shape preserved exactly).
     risk_config: dict | None = None
     risk_triggers: list[dict] | None = None
+    #: A-share trading-rules provenance (change: backtest-ashare-rules): the
+    #: effective config and every signal it blocked, so "why didn't this fill?"
+    #: has an answer in the record. ``None`` when rules were not enabled (the
+    #: pre-rules record shape is preserved exactly).
+    rules_config: dict | None = None
+    rule_skips: list[dict] | None = None
 
 
 def _bar_date(bar: Bar) -> date:
@@ -243,6 +297,8 @@ async def replay(
     risk: RiskConfig | None = None,
     settlement_rule: str = "T+1",
     asset_class: str = "cn_equity",
+    rules: TradingRules | None = None,
+    symbol: str = "",
 ) -> BacktestResult:
     """Replay bars through the evaluator; return stats + per-bar equity.
 
@@ -251,6 +307,14 @@ async def replay(
 
     ``risk`` defaults to no overlay, which makes every call site that predates
     the risk overlay behave exactly as before (bit-identical — spec "缺省零变化").
+
+    ``rules`` defaults to disabled (``None`` / ``enabled=False``): 涨跌停、停牌、
+    整手、最低佣金、成交量参与上限全部不生效，既有回测逐位不变。
+
+    ``symbol`` is the instrument code used by the rules layer to infer the
+    price-limit band (主板 10% / 创业板·科创板 20% / 北交所 30%). ``Bar`` has no
+    symbol field, so the caller must pass it: without it every code would be
+    treated as main board and a 20%-limit stock would be wrongly blocked at 10%.
 
     ``measure_from`` is the index at which **measurement** begins. Bars before it
     are still replayed — the evaluator sees them and the portfolio trades them —
@@ -280,8 +344,12 @@ async def replay(
     #: Risk overlay state (only used when ``risk`` is active).
     risk_cfg = risk if (risk is not None and risk.active) else None
     risk_triggers: list[dict] = []
+    #: A-share rules state (only used when ``rules`` is enabled).
+    rules_cfg = rules if (rules is not None and rules.enabled) else None
+    rule_skips: list[dict] = []
     cooldown = CooldownState()
     peak_value: Decimal | None = None
+    rule_symbol = symbol or _symbol_of(bars, None)
     for i, bar in enumerate(bars):
         # New trading day: yesterday's buys have settled (T+1).
         portfolio.bought_today = Decimal(0)
@@ -328,10 +396,15 @@ async def replay(
                 peak_value = mark if peak_value is None else max(peak_value, mark)
             cooldown.tick()
 
+        prev_close = bars[i - 1].close if i > 0 else None
         for signal in ctx.signals:
             if cooldown.suppressed(_symbol_of(bars, ctx)) and signal.side == "BUY":
                 continue  # cooldown: suppress re-entry for the cooling symbol
-            _apply_signal(portfolio, signal, bar, model, totals, asset_class)
+            _apply_signal(
+                portfolio, signal, bar, model, totals, asset_class,
+                rules=rules_cfg, prev_close=prev_close,
+                rule_skips=rule_skips, symbol=rule_symbol,
+            )
         eq = portfolio.equity(bar.close)
         if i < measure_from:
             continue
@@ -351,4 +424,6 @@ async def replay(
         cost_summary=totals.to_dict() if model.enabled else None,
         risk_config=risk_cfg.to_dict() if risk_cfg is not None else None,
         risk_triggers=risk_triggers or None,
+        rules_config=rules_cfg.to_dict() if rules_cfg is not None else None,
+        rule_skips=rule_skips or None,
     )

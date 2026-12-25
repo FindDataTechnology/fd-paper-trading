@@ -32,6 +32,7 @@ from . import compute_plane
 from .backtester import BacktestResult, EvaluationError, build_evaluator, replay
 from .costs import CostModel
 from .spec import StrategySpec
+from .trading_rules import TradingRules
 
 
 def _bar_date(bar: Bar) -> date:
@@ -80,6 +81,7 @@ async def run_walk_forward(
     costs: Optional[CostModel] = None,
     settlement_rule: str = "T+1",
     asset_class: str = "cn_equity",
+    rules: Optional[TradingRules] = None,
 ) -> WalkForwardResult:
     """Split the window via the compute plane, replay each test segment.
 
@@ -143,6 +145,7 @@ async def run_walk_forward(
         result: BacktestResult = await replay(
             segment, evaluator, running_cash, costs, measure_from=measure_from,
             settlement_rule=settlement_rule, asset_class=asset_class,
+            rules=rules, symbol=getattr(spec, "symbol", ""),
         )
         results.append(WindowResult(
             window=i, train_start=trs, train_end=tre, test_start=ts, test_end=te,
@@ -266,6 +269,7 @@ async def run_walk_forward_weight(
     step: Optional[int] = None,
     costs: Optional[CostModel] = None,
     asset_classes: Optional[Mapping[str, str]] = None,
+    rules: Optional[TradingRules] = None,
 ):
     """Weight 轨的 walk-forward：切窗按 universe 首标的轴，测试段用 weight 引擎重放。
 
@@ -332,6 +336,7 @@ async def run_walk_forward_weight(
             spec, segment_bars, running_cash,
             costs=costs,
             asset_classes=asset_classes,
+            rules=rules,
         )
         if result.cost_summary is not None:
             total_fees += Decimal(result.cost_summary["total_fees"])

@@ -47,6 +47,8 @@ _LAZY = {
     "WeightBacktestResult": ".weight_backtester",
     "build_weight_evaluator": ".weight_backtester",
     "replay_weights": ".weight_backtester",
+    "TradingRules": ".trading_rules",
+    "TradingRulesError": ".trading_rules",
 }
 
 

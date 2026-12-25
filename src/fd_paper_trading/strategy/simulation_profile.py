@@ -41,19 +41,44 @@ def build_profile(
     settlement: str = "T+0",
     lot: str = "whole_share",
     price_world: Optional[str] = None,
+    trading_rules: Any | None = None,
 ) -> dict:
     """Assemble the profile dict for one run.
 
     ``cost_model`` may be a ``CostModel`` or a plain mapping; ``None`` means the
     run did not enable a cost model, which is recorded as ``{"mode": "none"}`` —
     modelled-and-zero, not unmodelled.
+
+    ``trading_rules`` (change: backtest-ashare-rules) is the same convention:
+    absent or disabled is ``{"mode": "none"}``; enabled records the effective
+    parameters so two runs differing only in lot size / price-limit override
+    are not placed beside each other as if they were the same experiment.
     """
     return {
         "cost": _cost_block(cost_model),
         "settlement": settlement,
         "lot": lot,
         "price_world": price_world or "unknown",
+        "trading_rules": _trading_rules_block(trading_rules),
     }
+
+
+def _trading_rules_block(trading_rules: Any | None) -> dict:
+    if trading_rules is None:
+        return {"mode": "none"}
+    if hasattr(trading_rules, "enabled"):
+        if not trading_rules.enabled:
+            return {"mode": "none"}
+        d = trading_rules.to_dict()
+        return {"mode": "on", **{k: v for k, v in d.items() if k != "enabled"}}
+    if isinstance(trading_rules, Mapping):
+        if not trading_rules.get("enabled"):
+            return {"mode": "none"}
+        return {
+            "mode": "on",
+            **{str(k): v for k, v in trading_rules.items() if k != "enabled"},
+        }
+    return {"mode": "none"}
 
 
 def _cost_block(cost_model: Any | None) -> dict:

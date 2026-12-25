@@ -32,7 +32,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 from typing import Callable, Mapping, Sequence
 
 from ..marketdata.provider import Bar
@@ -46,6 +46,12 @@ from .risk_overlay import (
     evaluate_bar_overlay,
 )
 from .spec import WeightSpec
+from .trading_rules import (
+    TradingRules,
+    entry_block_reason,
+    size_order,
+    with_min_commission,
+)
 from .weights import validate_weights
 
 #: Cash is not a symbol; a weight mapping may name it only as the residual.
@@ -134,6 +140,10 @@ class WeightBacktestResult:
     #: paper-fees-and-t1-settlement); None on the zero-cost path, preserving the
     #: pre-cost record shape exactly.
     cost_summary: dict | None = None
+    #: A-share trading-rules provenance (change: backtest-ashare-rules). ``None``
+    #: when rules were not enabled — same "缺省零变化" shape as the other fields.
+    rules_config: dict | None = None
+    rule_skips: list[dict] | None = None
 
 
 class WeightSource:
@@ -228,6 +238,7 @@ class _WeightPortfolio:
         self, symbol: str, signed: Decimal, price: Decimal,
         costs: "CostModel | None" = None,
         asset_class: str = "cn_equity",
+        rules: "TradingRules | None" = None,
     ) -> Decimal:
         """Book one fill: cash, quantity, and the average cost on the buy side.
 
@@ -241,6 +252,11 @@ class _WeightPortfolio:
         implementation, three callers. ``None`` is the zero-cost path and is
         bit-identical to before this parameter existed. Returns the fee total
         booked (0 on the zero-cost path) so the run can summarise it.
+
+        ``rules`` (change: backtest-ashare-rules) only contributes the minimum
+        commission when a cost model is enabled; quantity rules (lot size /
+        price-limit / participation cap) are applied by the caller before an
+        instruction is emitted, not here.
         """
         fee = Decimal(0)
         if costs is not None and costs.enabled:
@@ -249,6 +265,8 @@ class _WeightPortfolio:
                 side=side, quantity=abs(signed), price=price, model=costs,
                 asset_class=asset_class,
             )
+            if rules is not None and rules.enabled:
+                fill = with_min_commission(fill, rules.min_commission)
             self.cash += fill.cash_delta
             price = fill.effective_price
             fee = fill.commission + fill.stamp_tax
@@ -325,6 +343,20 @@ def build_series(
     return out
 
 
+def _prev_close_for(series: SymbolSeries, day: date) -> Decimal | None:
+    """The close of the bar immediately before ``day`` (None when unavailable).
+
+    Used by the price-limit rule: without a previous close there is no band to
+    compute, and "unknown" must not become a block.
+    """
+    if not series.has_bar_on(day):
+        return None
+    bars = series.bars
+    if len(bars) < 2:
+        return None
+    return bars[-2].close
+
+
 def replay_weights(
     spec: WeightSpec,
     bars_by_symbol: Mapping[str, list[Bar]],
@@ -336,6 +368,7 @@ def replay_weights(
     risk: RiskConfig | None = None,
     costs: "CostModel | None" = None,
     asset_classes: Mapping[str, str] | None = None,
+    rules: "TradingRules | None" = None,
 ) -> WeightBacktestResult:
     """Replay a universe, rebalancing every ``every_n_bars`` trading dates.
 
@@ -343,6 +376,14 @@ def replay_weights(
     universe member traded is a decision date); the cadence is counted over that
     axis rather than over calendar days, so "every 5 bars" means five decisions,
     not five days off a calendar that includes weekends.
+
+    ``rules`` (change: backtest-ashare-rules) applies the A-share trading rules
+    layer to this track too: a buy into a limit-up close or a sell into a
+    limit-down close is skipped (recorded), quantities are rounded down to the
+    board lot (odd-lot sells only when clearing the position), fills are capped
+    at ``max_participation`` × the day's volume, and the minimum commission
+    tops up sub-¥5 fees when a cost model is enabled. ``None`` / disabled is
+    bit-identical to the pre-rules behaviour (spec: 缺省零变化).
 
     ``risk`` (run-level overlay) is checked on **every** date in the axis, not
     only on rebalance dates: a stop that waited for the next rebalance would be
@@ -354,6 +395,8 @@ def replay_weights(
     the pre-overlay behaviour (spec: 缺省零变化).
     """
     universe = list(spec.universe)
+    rules_cfg = rules if (rules is not None and rules.enabled) else None
+    rule_skips: list[dict] = []
 
     def asset_class_for(sym: str) -> str:
         # 缺元数据的旧调用方按 A 股费制（历史默认），路由会显式传每标的资产类。
@@ -426,13 +469,27 @@ def replay_weights(
                     "fill_price": str(trigger.fill_price),
                     "detail": trigger.detail,
                 })
+                if rules_cfg is not None:
+                    block = entry_block_reason(
+                        rules_cfg, side="SELL", bar=bar,
+                        prev_close=_prev_close_for(series[sym], day), symbol=sym,
+                    )
+                    if block is not None:
+                        # 止损触发了但当日跌停封板卖不出去：不成交、不进气冷却、
+                        # 不 pop 峰值——下一日仍满足条件会再触发。
+                        rule_skips.append({
+                            "date": day.isoformat(), "symbol": sym,
+                            "side": "SELL", "reason": block,
+                            "quantity": str(qty),
+                        })
+                        continue
                 fill = Instruction(
                     symbol=sym, side="SELL", quantity=qty,
                     price=trigger.fill_price, requested_quantity=qty,
                 )
                 portfolio.apply_fill(
                     sym, -qty, trigger.fill_price, costs=costs,
-                    asset_class=asset_class_for(sym),
+                    asset_class=asset_class_for(sym), rules=rules_cfg,
                 )
                 risk_fills.append(fill)
                 cooldown.arm(sym, risk_cfg.cooldown_bars)
@@ -497,7 +554,8 @@ def replay_weights(
                 snapshot.cash_floor = float(cash_floor)
                 snapshot.instructions = _rebalance(
                     portfolio, marks, stale, target_symbols, day, costs=costs,
-                    asset_class_for=asset_class_for,
+                    asset_class_for=asset_class_for, rules=rules_cfg,
+                    series=series, rule_skips=rule_skips,
                 )
             except EvaluationError as exc:
                 snapshot.error = str(exc)
@@ -550,6 +608,8 @@ def replay_weights(
             {"total_fees": str(portfolio.fees_paid)}
             if (costs is not None and costs.enabled) else None
         ),
+        rules_config=rules_cfg.to_dict() if rules_cfg is not None else None,
+        rule_skips=rule_skips or None,
     )
 
 
@@ -561,6 +621,9 @@ def _rebalance(
     day: date,
     costs: "CostModel | None" = None,
     asset_class_for: Callable[[str], str] = lambda sym: "cn_equity",
+    rules: "TradingRules | None" = None,
+    series: Mapping[str, SymbolSeries] | None = None,
+    rule_skips: list[dict] | None = None,
 ) -> list[Instruction]:
     """Turn target weights into instructions, applying the three rules in order.
 
@@ -569,6 +632,14 @@ def _rebalance(
     cash total before the buys are sized, so buys are constrained against the cash
     that the intended sells would free — the intra-rebalance overcommit a naive
     implementation shows as a rejected order).
+
+    ``rules`` (change: backtest-ashare-rules) is applied between rounding and the
+    cash check: a limit-up close blocks the buy, a limit-down close blocks the
+    sell, the quantity is floored to the board lot (odd-lot sells only when the
+    instruction clears the position) and capped by the day's participation limit.
+    A blocked instruction stays in the list as ``skipped=True`` with the rule as
+    its ``skip_reason`` and a matching entry in ``rule_skips`` — never a silent
+    disappearance. ``rules=None`` is bit-identical to the pre-rules behaviour.
 
     No separate ``cash_floor`` rule appears here, and that is not an omission: the
     contract already refuses any instance whose ``Σweights + cash_floor`` exceeds
@@ -630,6 +701,56 @@ def _rebalance(
                 )
             )
             continue
+        if rules is not None:
+            sym_series = (series or {}).get(sym)
+            bar = (
+                sym_series.bars[-1]
+                if sym_series is not None and sym_series.has_bar_on(day)
+                else None
+            )
+            side = "BUY" if delta_value > 0 else "SELL"
+            if bar is None:
+                block = "suspended"
+            else:
+                block = entry_block_reason(
+                    rules, side=side, bar=bar,
+                    prev_close=_prev_close_for(sym_series, day), symbol=sym,
+                )
+            if block is not None:
+                if rule_skips is not None:
+                    rule_skips.append({
+                        "date": day.isoformat(), "symbol": sym,
+                        "side": side, "reason": block,
+                        "quantity": str(qty),
+                    })
+                instructions.append(
+                    Instruction(
+                        symbol=sym, side=side, quantity=Decimal(0), price=mark,
+                        requested_quantity=qty, skipped=True,
+                        skip_reason=f"trading rule: {block}",
+                    )
+                )
+                continue
+            sized, size_reason = size_order(
+                rules, side=side, quantity=qty,
+                held=portfolio.position(sym), bar=bar,
+            )
+            if size_reason is not None:
+                if rule_skips is not None:
+                    rule_skips.append({
+                        "date": day.isoformat(), "symbol": sym,
+                        "side": side, "reason": size_reason,
+                        "quantity": str(qty),
+                    })
+                instructions.append(
+                    Instruction(
+                        symbol=sym, side=side, quantity=Decimal(0), price=mark,
+                        requested_quantity=qty, skipped=True,
+                        skip_reason=f"trading rule: {size_reason}",
+                    )
+                )
+                continue
+            qty = sized
         if delta_value < 0:
             instructions.append(
                 Instruction(
@@ -651,6 +772,12 @@ def _rebalance(
         cost = qty * mark
         if cost > spendable:
             affordable = Decimal(int(math.floor(spendable / mark)))
+            if rules is not None:
+                # 现金约束缩量后仍须落在整手上（规则层启用时，不能靠缩量绕过整手）。
+                lot = Decimal(rules.lot_size)
+                affordable = (affordable / lot).to_integral_value(
+                    rounding=ROUND_FLOOR
+                ) * lot
             if affordable <= 0:
                 instructions.append(
                     Instruction(
@@ -716,7 +843,7 @@ def _rebalance(
         # 记账走 apply_fill：它同时维护每股成本，overlay 的绝对止损要靠它。
         portfolio.apply_fill(
             ins.symbol, signed, ins.price, costs=costs,
-            asset_class=asset_class_for(ins.symbol),
+            asset_class=asset_class_for(ins.symbol), rules=rules,
         )
     return instructions
 

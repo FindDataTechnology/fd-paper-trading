@@ -267,6 +267,39 @@ def test_run_backtest_transmits_risk_and_cost_model(mcp):
     _wait_terminal(plain["run"]["id"])
 
 
+def test_run_backtest_transmits_trading_rules(mcp):
+    """trading_rules 必须真的透传到 HTTP：判据是 run.params 快照与 profile。"""
+    from datetime import date, timedelta
+
+    created = mcp_server.create_strategy(name="rules bt", spec=DCA_SPEC)
+    sid = created["strategy"]["id"]
+    end = date.today()
+    start = end - timedelta(days=20)
+
+    started = mcp_server.run_backtest(
+        sid, start.isoformat(), end.isoformat(),
+        trading_rules={"enabled": True, "lot_size": 100,
+                       "min_commission": 5, "max_participation": 0.1},
+    )
+    assert started["success"] is True, started
+    params = started["run"]["params"]
+    assert params["trading_rules"]["enabled"] is True
+    assert params["trading_rules"]["lot_size"] == 100
+    assert float(params["trading_rules"]["max_participation"]) == pytest.approx(0.1)
+    assert params["simulation_profile"]["trading_rules"]["mode"] == "on"
+
+    plain = mcp_server.run_backtest(sid, start.isoformat(), end.isoformat())
+    assert plain["success"] is True, plain
+    plain_params = plain["run"]["params"]
+    assert "trading_rules" not in plain_params
+    assert plain_params["simulation_profile"]["trading_rules"] == {"mode": "none"}
+
+    done = _wait_terminal(started["run"]["id"])
+    assert done["status"] == "COMPLETED", done.get("error", done)
+    assert done["params"]["rules_config"]["lot_size"] == 100
+    _wait_terminal(plain["run"]["id"])
+
+
 def test_run_backtest_rejects_out_of_range_risk(mcp):
     """越界的止损值必须被服务端拒掉，且错误回给调用方——不是静默忽略。"""
     from datetime import date, timedelta

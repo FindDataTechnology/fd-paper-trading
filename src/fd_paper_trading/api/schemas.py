@@ -230,6 +230,25 @@ class CostModelRequest(BaseModel):
     slippage_bps: Decimal = Field(default=Decimal("5"), ge=0)
 
 
+class TradingRulesRequest(BaseModel):
+    """A 股交易规则层（change: backtest-ashare-rules）。缺省 disabled → 与接入
+    前逐位一致（与 CostModelRequest 同一约定：显式启用才生效）。
+
+    - ``lot_size`` 一手股数（默认 100）：买入向下取整到整手，部分卖出取整，
+      清仓允许零股；
+    - ``max_participation`` 单 bar 成交 ≤ 当日成交量×比例（None 不设上限）；
+    - ``price_limit_pct`` 涨跌幅覆盖（如 ST 0.05）；None 按代码所属板块推
+      （主板 10% / 创业板·科创板 20% / 北交所 30%）；
+    - ``min_commission`` 单笔佣金下限（元）；仅在 cost_model 启用时生效。
+    """
+
+    enabled: bool = False
+    lot_size: int = Field(default=100, ge=1)
+    min_commission: Decimal = Field(default=Decimal("5"), ge=0)
+    max_participation: Decimal | None = Field(default=None, gt=0, le=1)
+    price_limit_pct: Decimal | None = Field(default=None, gt=0, lt=1)
+
+
 class RiskModelRequest(BaseModel):
     """Run-level risk overlay for one backtest (spec: strategy-backtest
     "回测接受 run 级风控覆盖"). All keys optional; an absent field behaves
@@ -269,6 +288,8 @@ class BacktestRequest(BaseModel):
     sort_by: str = "sharpe"
     #: 组合级风控阈值（change4 组 3）。缺席 = 闸不介入，结果与接入前逐位一致。
     risk_thresholds: RiskThresholdsRequest | None = None
+    #: A 股交易规则层（change: backtest-ashare-rules）。缺席 = 规则层不生效。
+    trading_rules: TradingRulesRequest | None = None
 
     @model_validator(mode="after")
     def _window_ok(self) -> "BacktestRequest":

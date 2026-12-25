@@ -488,3 +488,106 @@ async def test_weight_backtest_attaches_requested_benchmark(client, auth_headers
     assert results and results[0]["symbol"] == "AAPL"
     # 两种都算通过：可用则带相对指标；不可用则必须给出原因——静默省略才是失败。
     assert results[0]["available"] is True or results[0]["reason"]
+
+
+# ---------------------------------------------------------------------------
+# A-share trading rules layer (change: backtest-ashare-rules)
+# ---------------------------------------------------------------------------
+
+
+class _LimitPathProvider:
+    """Deterministic close path anchored to today, for limit-up rule checks."""
+
+    def __init__(self, closes, volumes=None):
+        self._closes = closes
+        self._volumes = volumes
+
+    async def get_bars(self, symbol, timeframe, limit):
+        from decimal import Decimal
+        from fd_paper_trading.marketdata.provider import Bar
+
+        today = date.today()
+        n = len(self._closes)
+        out = []
+        for i, c in enumerate(self._closes):
+            d = today - timedelta(days=n - 1 - i)
+            px = Decimal(str(c))
+            vol = Decimal(str(self._volumes[i])) if self._volumes else Decimal("10000")
+            ts = int(datetime.combine(d, time.min, tzinfo=timezone.utc).timestamp())
+            out.append(Bar(ts=ts, open=px, high=px, low=px, close=px, volume=vol))
+        return out
+
+
+_RULES_DCA_SPEC = {
+    "kind": "template",
+    "template": "dca",
+    "symbol": "600519.SH",
+    "params": {"interval_bars": 1, "quantity": 150},
+}
+
+
+@pytest.mark.asyncio
+async def test_backtest_records_trading_rules_and_rule_skips(client, auth_headers, app):
+    """规则层经 API 真的生效：params 里有 rules_config + 被拦那笔的 rule_skips。
+
+    path: day2 close 11.00 vs day1 10.00 = 主板涨停 → 第二根 bar 的 DCA 买单被拦；
+    同时 150 股按整手向下取整为 100。两条规则都有可查的记录。
+    """
+    headers = await auth_headers()
+    sid = await _make_strategy(client, headers, spec=_RULES_DCA_SPEC)
+    app.state.market_data_provider = _LimitPathProvider([10.00, 11.00, 11.00])
+
+    r = await client.post(
+        f"/api/v1/strategies/{sid}/backtests",
+        json={**_window(), "trading_rules": {"enabled": True, "lot_size": 100}},
+        headers=headers,
+    )
+    assert r.status_code == 202, r.json()
+    started = r.json()
+    assert started["params"]["trading_rules"]["enabled"] is True
+    assert started["params"]["simulation_profile"]["trading_rules"]["mode"] == "on"
+
+    done = await _wait_terminal_spaced(client, headers, started["id"])
+    assert done["status"] == "COMPLETED", done.get("error")
+    params = done["params"]
+    assert params["rules_config"]["enabled"] is True
+    assert params["rules_config"]["lot_size"] == 100
+    skips = params.get("rule_skips") or []
+    assert any(s["reason"] == "limit_up" and s["side"] == "BUY" for s in skips), skips
+    # day1 buy: 150 requested -> 100 filled (board lot); day2 blocked; day3 fills 100.
+    assert done["stats"]["trade_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_backtest_without_trading_rules_is_unchanged(client, auth_headers, app):
+    """不传 trading_rules：快照键不出现、profile 记 none、涨停日照样成交（逐位旧行为）。"""
+    headers = await auth_headers()
+    sid = await _make_strategy(client, headers, spec=_RULES_DCA_SPEC)
+    app.state.market_data_provider = _LimitPathProvider([10.00, 11.00, 11.00])
+
+    run = await _start_backtest(client, headers, sid)
+    assert run["params"]["simulation_profile"]["trading_rules"] == {"mode": "none"}
+    done = await _wait_terminal_spaced(client, headers, run["id"])
+    assert done["status"] == "COMPLETED", done.get("error")
+    assert "rules_config" not in done["params"]
+    assert "rule_skips" not in done["params"]
+    assert "trading_rules" not in done["params"]
+    assert done["stats"]["trade_count"] == 3  # every bar buys, limit-up included
+
+
+@pytest.mark.asyncio
+async def test_backtest_rejects_out_of_range_trading_rules(client, auth_headers):
+    headers = await auth_headers()
+    sid = await _make_strategy(client, headers, spec=_RULES_DCA_SPEC)
+    r = await client.post(
+        f"/api/v1/strategies/{sid}/backtests",
+        json={**_window(), "trading_rules": {"enabled": True, "lot_size": 0}},
+        headers=headers,
+    )
+    assert r.status_code == 422, r.text
+    r = await client.post(
+        f"/api/v1/strategies/{sid}/backtests",
+        json={**_window(), "trading_rules": {"enabled": True, "max_participation": 1.5}},
+        headers=headers,
+    )
+    assert r.status_code == 422, r.text

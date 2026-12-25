@@ -548,6 +548,7 @@ def run_backtest(
     walk_forward: dict | None = None,
     param_grid: dict | None = None,
     sort_by: str | None = None,
+    trading_rules: dict | None = None,
 ) -> dict:
     """Start a backtest of a strategy over a daily-bar window.
 
@@ -589,6 +590,16 @@ def run_backtest(
             the run's ``scan_results``.
         sort_by: Ranking key for ``param_grid``'s matrix (default ``sharpe``).
             Ignored when ``param_grid`` is absent, exactly as on REST.
+        trading_rules: Optional A-share trading rules layer — ``enabled`` (must
+            be true to take effect), ``lot_size`` (default 100: buys rounded
+            down to board lots, odd-lot sells only when clearing the position),
+            ``min_commission`` (default 5, only when cost_model is enabled),
+            ``max_participation`` (fraction of the bar's volume, optional) and
+            ``price_limit_pct`` (override, e.g. 0.05 for ST; default inferred
+            from the board: 10% main / 20% STAR·ChiNext / 30% BSE). A limit-up
+            close blocks buys, a limit-down close blocks sells, volume<=0 is a
+            suspension; every blocked order is recorded in the run's
+            ``rule_skips``. Omitted = rules layer off, results identical.
 
     Returns:
         The run (status QUEUED, pinned strategy_version) on success;
@@ -610,6 +621,8 @@ def run_backtest(
         # rather than forwarded as-is. A partial triple is rejected by the API's
         # own validator, which names the missing fields — better than guessing.
         payload.update(walk_forward)
+    if trading_rules is not None:
+        payload["trading_rules"] = trading_rules
     if param_grid is not None:
         payload["param_grid"] = param_grid
         # sort_by only means anything alongside a grid; sending it alone would

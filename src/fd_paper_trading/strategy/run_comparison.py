@@ -190,11 +190,18 @@ def _compare_profile(reasons, run, other) -> None:
             ),
         })
         return
-    for dim in ("cost", "settlement", "lot", "price_world"):
-        if a.get(dim) != b.get(dim):
+    for dim in ("cost", "settlement", "lot", "price_world", "trading_rules"):
+        av = a.get(dim)
+        bv = b.get(dim)
+        if dim == "trading_rules":
+            # 规则层是后加的维度：旧 run 的 profile 没有这个键，而它当时确实是
+            # 在"规则层不存在（=未启用）"下跑出来的——缺席按 none 对齐，不是差异。
+            av = av if av is not None else {"mode": "none"}
+            bv = bv if bv is not None else {"mode": "none"}
+        if av != bv:
             reasons.append({
                 "dimension": f"simulation_profile.{dim}",
-                "detail": f"{dim} differs ({a.get(dim)} vs {b.get(dim)})",
+                "detail": f"{dim} differs ({av} vs {bv})",
             })
 
 

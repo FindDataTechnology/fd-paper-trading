@@ -53,6 +53,7 @@ from ...strategy import (
 )
 from ...strategy.risk_overlay import RiskConfig
 from ...strategy.simulation_profile import build_profile, simulation_terms
+from ...strategy.trading_rules import TradingRules
 from ...strategy.run_comparison import compare_runs, run_window
 from ...strategy.benchmarks import (
     DEFAULT_BENCHMARKS,
@@ -379,7 +380,7 @@ def _series_ref_params(coverage: dict) -> dict:
 
 
 async def _replay_single_symbol(app, run, spec, start: date, end: date, costs=None,
-                                risk=None):
+                                risk=None, rules=None):
     """The single-symbol path: one series through ``on_bar(ctx)``."""
     evaluator = build_evaluator(spec)
     days = (end - start).days + 1
@@ -402,7 +403,8 @@ async def _replay_single_symbol(app, run, spec, start: date, end: date, costs=No
     settlement, _lot = simulation_terms(inst)
     return await replay(bars, evaluator, Decimal(run.params["initial_cash"]), costs,
                         risk=risk, settlement_rule=settlement,
-                        asset_class=inst.asset_class.value if inst else "cn_equity")
+                        asset_class=inst.asset_class.value if inst else "cn_equity",
+                        rules=rules, symbol=spec.symbol)
 
 
 def _asset_classes_for(app, universe) -> dict[str, str]:
@@ -421,7 +423,7 @@ def _asset_classes_for(app, universe) -> dict[str, str]:
 
 async def _replay_universe(app, spec, start: date, end: date, initial_cash: Decimal,
                            costs=None, risk_thresholds=None, risk_sectors=None,
-                           risk=None):
+                           risk=None, rules=None):
     """The weight path: date-aligned bars for the universe through the engine.
 
     One provider call per universe symbol, each filtered to the window, then the
@@ -467,6 +469,7 @@ async def _replay_universe(app, spec, start: date, end: date, initial_cash: Deci
         risk_thresholds=risk_thresholds,
         risk_sectors=risk_sectors,
         asset_classes=_asset_classes_for(app, spec.universe),
+        rules=rules,
     ), coverage_record
 
 
@@ -531,7 +534,8 @@ async def _attach_benchmarks(app, run, equity, start: date, end: date, requested
     run.benchmark_results = results
 
 
-async def _run_walkforward(app, run, spec, start, end, initial_cash, cost_model, wf):
+async def _run_walkforward(app, run, spec, start, end, initial_cash, cost_model, wf,
+                           rules=None):
     """walk-forward 模式：切窗（问计算面）→ 逐窗重放 → 拼接 → 整体统计。
 
     返回拼接后的权益曲线（调用方负责落库）——不用模型上的临时属性传递，
@@ -540,6 +544,8 @@ async def _run_walkforward(app, run, spec, start, end, initial_cash, cost_model,
     days = (end - start).days + 1
     # Weight 轨没有单一 symbol：walk-forward 在多标的轴上照样成立——切窗按
     # 主标轴（universe 首标的）切，各窗测试段用各标的自己的 bars 重放。
+    if rules is not None:
+        run.params = {**(run.params or {}), "rules_config": rules.to_dict()}
     if isinstance(spec, WeightSpec):
         axis_symbol = spec.universe[0]
     else:
@@ -564,6 +570,7 @@ async def _run_walkforward(app, run, spec, start, end, initial_cash, cost_model,
             train_window=wf["train_window"], test_window=wf["test_window"],
             step=wf["step"], costs=cost_model,
             asset_classes=_asset_classes_for(app, spec.universe),
+            rules=rules,
         )
         run.walkforward_windows = [w.to_dict() for w in wf_result.windows]
         run.stats = wf_result.combined_stats
@@ -582,6 +589,7 @@ async def _run_walkforward(app, run, spec, start, end, initial_cash, cost_model,
         train_window=wf["train_window"], test_window=wf["test_window"],
         step=wf["step"], costs=cost_model, settlement_rule=settlement,
         asset_class=inst.asset_class.value if inst else "cn_equity",
+        rules=rules,
     )
     run.walkforward_windows = [w.to_dict() for w in result.windows]
     run.stats = result.combined_stats
@@ -593,7 +601,8 @@ async def _run_walkforward(app, run, spec, start, end, initial_cash, cost_model,
     return result.equity_points
 
 
-async def _run_param_scan(app, run, spec, start, end, initial_cash, cost_model, grid, sort_by) -> None:
+async def _run_param_scan(app, run, spec, start, end, initial_cash, cost_model, grid, sort_by,
+                          rules=None) -> None:
     """参数网格扫描：笛卡尔积 → 逐一回测 → 结果矩阵 + 样本内标注（design D7）。"""
     combos = expand_grid(grid)
     limit = DEFAULT_PARAM_GRID_LIMIT
@@ -618,7 +627,8 @@ async def _run_param_scan(app, run, spec, start, end, initial_cash, cost_model, 
             "kind": spec.kind, "template": spec.template,
             "symbol": spec.symbol, "params": merged,
         })
-        result = await _replay_single_symbol(app, run, scanned, start, end, cost_model)
+        result = await _replay_single_symbol(app, run, scanned, start, end, cost_model,
+                                             rules=rules)
         matrix.append({"params": combo, "stats": result.stats})
 
     from ...strategy.walk_forward import sort_matrix
@@ -653,15 +663,18 @@ async def _run_backtest(app, run_id: uuid.UUID) -> None:
             end = date.fromisoformat(run.params["end"])
             initial_cash = Decimal(run.params["initial_cash"])
             cost_model = CostModel.from_mapping(run.params.get("cost_model"))
+            rules = TradingRules.from_mapping(run.params.get("trading_rules"))
             wf = run.params.get("walkforward")
             grid = run.params.get("param_grid")
 
             if grid:
                 await _run_param_scan(app, run, spec, start, end, initial_cash,
-                                      cost_model, grid, run.params.get("sort_by", "sharpe"))
+                                      cost_model, grid, run.params.get("sort_by", "sharpe"),
+                                      rules=rules)
             elif wf:
                 wf_equity = await _run_walkforward(
-                    app, run, spec, start, end, initial_cash, cost_model, wf
+                    app, run, spec, start, end, initial_cash, cost_model, wf,
+                    rules=rules,
                 )
                 session.add_all(
                     StrategyEquityPoint(run_id=run.id, date=d, equity=e)
@@ -674,6 +687,7 @@ async def _run_backtest(app, run_id: uuid.UUID) -> None:
                     risk_thresholds=(run.params or {}).get("risk_thresholds"),
                     risk_sectors=(run.params or {}).get("risk_sectors"),
                     risk=wt_risk,
+                    rules=rules,
                 )
                 _record_weight_result(run, result)
                 run.cost_config = cost_model.to_dict() if cost_model.enabled else None
@@ -693,6 +707,15 @@ async def _run_backtest(app, run_id: uuid.UUID) -> None:
                     }
                 # 覆盖度记录落在 params：指纹 + 每标的缺失/休市段数 + 是否检查。
                 run.params = {**(run.params or {}), "data_coverage": coverage_record}
+                if result.rules_config is not None:
+                    # 规则层启用时随 run 留痕：生效参数 + 被规则拦下的每一笔。
+                    # 未启用时两个键都不出现（"没启用"≠"启用了没拦"）。
+                    run.params = {
+                        **(run.params or {}),
+                        "rules_config": result.rules_config,
+                        **({"rule_skips": result.rule_skips}
+                           if result.rule_skips else {}),
+                    }
                 session.add_all(
                     StrategyEquityPoint(run_id=run.id, date=d, equity=e)
                     for d, e in result.equity_points
@@ -705,13 +728,18 @@ async def _run_backtest(app, run_id: uuid.UUID) -> None:
             else:
                 risk_cfg = RiskConfig.from_dict(run.params.get("risk"))
                 result = await _replay_single_symbol(
-                    app, run, spec, start, end, cost_model, risk=risk_cfg
+                    app, run, spec, start, end, cost_model, risk=risk_cfg,
+                    rules=rules,
                 )
                 run.params = {
                     **(run.params or {}),
                     **({"risk_config": result.risk_config,
                         "risk_triggers": result.risk_triggers}
                        if risk_cfg.active else {}),
+                    **({"rules_config": result.rules_config}
+                       if result.rules_config is not None else {}),
+                    **({"rule_skips": result.rule_skips}
+                       if result.rule_skips else {}),
                 }
                 await StrategyRunRepository(session).add_equity_points(
                     [
@@ -787,11 +815,23 @@ async def start_backtest(
     _get_instrument = getattr(_provider, "get_instrument", None)
     _inst = _get_instrument(_symbol) if (_symbol and _get_instrument) else None
     _settlement, _lot = simulation_terms(_inst)
+    _rules = None
+    if payload.trading_rules is not None:
+        # 先经同一构造器校验（范围/未知字段），再快照；enabled=false 也存，
+        # 与 cost_model 同约定：显式关掉与根本没传是两个事实。
+        try:
+            _rules = TradingRules.from_mapping(
+                payload.trading_rules.model_dump(mode="json")
+            )
+        except ValueError as exc:
+            raise APIError("invalid_trading_rules", str(exc), 400) from exc
+        params["trading_rules"] = _rules.to_dict()
     params["simulation_profile"] = build_profile(
         cost_model=payload.cost_model,
         settlement=_settlement,
         lot=_lot,
         price_world=_price_world(request.app),
+        trading_rules=_rules,
     )
     if payload.cost_model is not None:
         # 即使 enabled=false 也存快照：运行记录要能回答"这次用了什么成本配置"，
