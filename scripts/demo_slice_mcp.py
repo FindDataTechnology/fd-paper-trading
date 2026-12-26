@@ -206,30 +206,42 @@ def run() -> int:
             except json.JSONDecodeError:
                 payload = None
         if err:
-            # **配额耗尽不是链断**：这条探针每跑一次就消耗一笔日配额，跑数次后必然
-            # 打满；把它判成「演示不可用」会让这条链在一天里的大部分时间假红。
-            # 与 edge-probe 的「不可观测≠服务坏」同族：这是**被观察对象的容量状态**。
-            if isinstance(payload, dict) and payload.get("code") == "daily_order_cap":
+            # **配额耗尽/休市不是链断**：这条探针每跑一次就消耗一笔日配额，跑数次后
+            # 必然打满；A 股周末与夜间还会遇到 market_closed。二者都判成「演示不可用」
+            # 会让这条链在一天里的大部分时间假红。与 edge-probe 的「不可观测≠服务坏」
+            # 同族：这是**被观察对象的容量/时段状态**。
+            code = payload.get("code") if isinstance(payload, dict) else None
+            if code == "daily_order_cap":
                 print(f"  ! 日下单配额已满（{payload.get('message')}）——跳过下单断言，"
                       f"不判失败：这是容量状态，不是链断", file=sys.stderr)
                 err = False
-                payload = {"capped": True}
+                payload = {"code": "daily_order_cap", "message": payload.get("message")}
+            elif code == "market_closed":
+                print(f"  ! 当前非交易时段（{payload.get('message')}）——跳过下单断言，"
+                      f"不判失败：这是市场时段状态，不是链断", file=sys.stderr)
+                err = False
+                payload = {"code": "market_closed", "message": payload.get("message")}
             else:
                 raise StepFailed(f"place_order 报错：{text[:300]}")
         # 服务端把**业务失败**也当正常结果返回（isError=false，body 里带 error/code）。
         # 所以「拿到一条 error 对象」与「拿到 order」必须分开看，不能靠 isError 判。
-        if isinstance(payload, dict) and payload.get("code") == "daily_order_cap":
+        code = payload.get("code") if isinstance(payload, dict) else None
+        capped = code == "daily_order_cap"
+        closed = code == "market_closed"
+        if capped:
             print(f"  ! 日下单配额已满（{payload.get('message')}）——跳过成交断言，"
                   f"不判失败：这是容量状态，不是链断", file=sys.stderr)
-            capped = True
             order = {"status": "CAPPED", "id": None, "avg_fill_price": None}
+        elif closed:
+            print(f"  ! 当前非交易时段（{payload.get('message')}）——跳过成交断言，"
+                  f"不判失败：这是市场时段状态，不是链断", file=sys.stderr)
+            order = {"status": "MARKET_CLOSED", "id": None, "avg_fill_price": None}
         else:
-            capped = False
             order = (payload or {}).get("order") if isinstance(payload, dict) else None
-        if not capped and not isinstance(order, dict):
+        if not (capped or closed) and not isinstance(order, dict):
             raise StepFailed(f"place_order 无 order 对象：{(text or '')[:300]}")
         px = None
-        if not capped:
+        if not (capped or closed):
             if order.get("status") != "FILLED":
                 raise StepFailed(f"订单未成交：status={order.get('status')} reason={order.get('reject_reason')}")
             px = order.get("avg_fill_price")
@@ -241,7 +253,7 @@ def run() -> int:
         if err2:
             raise StepFailed(f"list_positions 报错：{text2[:200]}")
         rows = pos if isinstance(pos, list) else (pos or {}).get("positions") if isinstance(pos, dict) else []
-        if not capped and not any(isinstance(p, dict) and p.get("symbol") == SYMBOL for p in (rows or [])):
+        if not (capped or closed) and not any(isinstance(p, dict) and p.get("symbol") == SYMBOL for p in (rows or [])):
             raise StepFailed(f"成交后持仓里没有 {SYMBOL}")
 
         step("复位演示账户")
@@ -261,7 +273,7 @@ def run() -> int:
         "result": "pass", "transport": "mcp", "account_id": account,
         "order_id": order.get("id"), "status": order.get("status"),
         "avg_fill_price": px, "tools": len(names), "account_reset": reset_ok,
-        "daily_cap_hit": capped,
+        "daily_cap_hit": capped, "market_closed": closed,
         "url": BASE + "/",
     }, ensure_ascii=False))
     return PASS
