@@ -22,7 +22,7 @@ from .errors import (
     http_exception_handler,
     validation_exception_handler,
 )
-from .routes import accounts, auth, groups, instruments, orders, strategies
+from .routes import accounts, auth, groups, instruments, orders, solution_ops, strategies
 from .routes import ws as ws_route
 
 
@@ -161,6 +161,7 @@ def create_app(
     app.include_router(strategies.router, prefix="/api/v1")
     app.include_router(groups.router, prefix="/api/v1")
     app.include_router(instruments.router, prefix="/api/v1")
+    app.include_router(solution_ops.router)  # FACET solution-ops/v1 匿名只读读面
     app.include_router(ws_route.router)  # mounts /ws at root
 
     @app.get("/health", tags=["meta"])

@@ -74,3 +74,16 @@ class CompositeMarketDataProvider(MarketDataProvider):
     async def get_bars(self, symbol: str, timeframe: str, limit: int) -> list[Bar]:
         provider = self._route(symbol)
         return await provider.get_bars(symbol, timeframe, limit) if provider else []
+
+    async def source_watermark(self) -> dict | None:
+        """Delegate the CN-equity source watermark for the solution-ops read face.
+
+        Only the A-share provider exposes a live registry watermark today; other
+        asset classes have no equivalent yet, so this returns None instead of a
+        fabricated status.
+        """
+        provider = self._providers.get(AssetClass.CN_EQUITY)
+        fn = getattr(provider, "source_watermark", None)
+        if not callable(fn):
+            return None
+        return await fn()
