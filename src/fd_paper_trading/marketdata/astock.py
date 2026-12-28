@@ -190,6 +190,8 @@ class AstockMarketDataProvider(MarketDataProvider):
         source: str | None = None,
         calendar_refs: str = DEFAULT_CALENDAR_REFS,
         registry_source_id: str | None = None,
+        daily_dsn: str = "",
+        daily_fetcher=None,
     ):
         if not source:
             raise ValueError(
@@ -205,6 +207,16 @@ class AstockMarketDataProvider(MarketDataProvider):
                 )
             fetcher = _AsyncpgReader(dsn)
         self._fetch = fetcher
+        # Optional read-only fallback for the **watermark** only: when the
+        # federated view's astock_daily shard is down, the DAAS daily mirror
+        # (fd_daas_mcp.scraw_<code>_daily) still proves the latest available
+        # daily date. Never used for bars/quotes — the pinned source remains
+        # the only trading price feed, so caliber is not mixed.
+        self._fetch_daily = (
+            daily_fetcher
+            if daily_fetcher is not None
+            else (_AsyncpgReader(daily_dsn) if daily_dsn else None)
+        )
         self._source = source
         # 注册表 id（与 ``source`` 的 db_source 不是同一个东西：前者是数据身份，
         # 后者是联邦视图里钉住的 ``source_used``）。只有它能让本 provider 问到
@@ -268,23 +280,37 @@ class AstockMarketDataProvider(MarketDataProvider):
         # 这里退回"问自己的库最后一根 bar 是哪天"：同一个源、同一批行，只是换了条通路。
         # 结果带 `method`/`via` 标明来路，消费方（以及事后复盘）能分清"注册表水位"
         # 与"provider 自证水位"——两者不该长得一样。
+        as_of: str | None = None
+        method = "provider_max_date"
+        via_detail = "derived from the pinned source itself"
         try:
             as_of = await self._max_bar_date()
         except Exception:  # noqa: BLE001
             logger.warning("source_watermark(%s): provider fallback failed",
                            self._registry_source_id, exc_info=True)
-            return mark  # 保留注册表那份（可能是 no_data/unreachable，语义仍正确）
+        if not as_of and self._fetch_daily is not None:
+            try:
+                as_of = await self._daily_max_bar_date()
+                if as_of:
+                    method = "provider_daily_max_date"
+                    via_detail = (
+                        "pinned shard max-date probe failed; derived from the "
+                        "DAAS daily mirror for the reference code"
+                    )
+            except Exception:  # noqa: BLE001
+                logger.warning("source_watermark(%s): daily mirror fallback failed",
+                               self._registry_source_id, exc_info=True)
         if not as_of:
-            return mark
+            return mark  # 保留注册表那份（可能是 no_data/unreachable，语义仍正确）
         reason = (mark or {}).get("status") or "registry_unavailable"
         return {
             "source_id": self._registry_source_id,
             "as_of": as_of,
             "status": "ok",
-            "method": "provider_max_date",
+            "method": method,
             "basket": [],
             "lookback_days": 0,
-            "detail": f"registry watermark said {reason}; derived from the pinned source itself",
+            "detail": f"registry watermark said {reason}; {via_detail}",
         }
 
     _REFERENCE_FOR_MAX_DATE = "600036"   # 与声明里的 reference_basket 主标的同码
@@ -306,6 +332,27 @@ class AstockMarketDataProvider(MarketDataProvider):
             "where entity_id = $1 and concept_id = $2 and granularity = 'day' "
             "and source_used = $3",
             eid, close_id, src.db_source,
+        )
+        if not rows:
+            return None
+        d = rows[0].get("d")
+        return _date_str(d) if d is not None else None
+
+    async def _daily_max_bar_date(self) -> str | None:
+        """Latest date in the DAAS daily mirror (``scraw_<code>_daily``).
+
+        Watermark-only fallback for when the federated shard is unreachable.
+        The table name is built from the validated numeric reference code, so
+        no caller-controlled identifier reaches SQL.
+        """
+        if self._fetch_daily is None:
+            return None
+        norm = normalize_symbol(self._REFERENCE_FOR_MAX_DATE)
+        if norm is None:
+            return None
+        table = f"scraw_{norm[0]}_daily"
+        rows = await self._fetch_daily(
+            f"select max(date) as d from public.{table}"
         )
         if not rows:
             return None

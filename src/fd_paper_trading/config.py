@@ -76,6 +76,11 @@ class Settings(BaseSettings):
     # ``selection._dsn_for`` 以 ``getattr(settings, "astock_dsn")`` 动态读取——
     # 所以这个字段名是凭据槽的契约，不能改名。
     astock_dsn: str = ""
+    # Optional read-only DSN used ONLY as a watermark fallback when the
+    # federated astock_daily shard is unreachable (DAAS daily mirror,
+    # fd_daas_mcp.scraw_<code>_daily). Trading bars/quotes still come only
+    # from the pinned astock_daily source.
+    astock_daily_dsn: str = ""
 
     # 2026-11-13 删掉两个"声明了但没人读"的字段（都是 task 6.4 的残件）：
     #

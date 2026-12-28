@@ -92,6 +92,7 @@ def __getattr__(name: str):
                         # （task 6.5）。旧路径（无 MARKET_DATA_SOURCE_ID）为 None，
                         # provider 就不提供水位，判据探针退回固定窗口。
                         registry_source_id=sel.source_id,
+                        daily_dsn=getattr(settings, "astock_daily_dsn", "") or "",
                     )
                 if sel.provider == PROVIDER_FD_OPEN_DATA:
                     if asset_class is AssetClass.CRYPTO_SPOT:

@@ -146,15 +146,25 @@ def _watermark_view(wm: dict[str, Any] | None, error: str) -> tuple[bool, str, d
     status = str(wm.get("status") or "unknown")
     as_of = wm.get("as_of")
     source_id = str(wm.get("source_id") or "cn_equity")
+    method = wm.get("method")
+    method_note = f"，method={method}" if isinstance(method, str) and method else ""
     ok = status == "ok" and bool(as_of)
     if ok:
-        detail = f"A 股日线源水位 {source_id}：{as_of}（status=ok）"
+        detail = (
+            f"A 股日线源水位 {source_id}：{as_of}"
+            f"（status=ok{method_note}）"
+        )
     else:
         detail = (
             f"A 股日线源水位不可用：{source_id}，status={status}，"
             f"as_of={as_of or '无'}"
         )
-    return ok, detail, {"status": status, "as_of": as_of, "source_id": source_id}
+    public: dict[str, Any] = {
+        "status": status, "as_of": as_of, "source_id": source_id
+    }
+    if isinstance(method, str) and method:
+        public["method"] = method
+    return ok, detail, public
 
 
 def _routing_view(market: dict[str, Any]) -> tuple[bool, str]:

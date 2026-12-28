@@ -665,6 +665,73 @@ async def test_watermark_falls_back_to_the_sources_own_max_date(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_watermark_uses_daily_mirror_when_pinned_shard_is_down(monkeypatch):
+    """分片不可达时，用 DAAS 日线镜像的 max(date) 自证水位（仅水位，不碰行情）。"""
+    class ShardDownReader(FakeReader):
+        async def __call__(self, sql, *args):
+            if "semantic_observations_all" in sql:
+                raise RuntimeError("shard_xinru3 unreachable")
+            return await super().__call__(sql, *args)
+
+    class DailyReader:
+        def __init__(self):
+            self.calls = []
+
+        async def __call__(self, sql, *args):
+            self.calls.append(" ".join(sql.split()))
+            return [{"d": date(2026, 12, 28)}]
+
+    daily = DailyReader()
+    p = _provider(
+        ShardDownReader(bars=[]),
+        registry_source_id="astock_daily",
+        daily_fetcher=daily,
+    )
+    p._decl = _Decl()
+    p._decl_loaded = True
+
+    import fd_open_data_mcp.price_sources.registry as reg_mod
+    from fd_open_data_mcp.price_sources.watermark import Watermark
+    monkeypatch.setattr(reg_mod, "watermark_for", lambda sid, **_kw: Watermark(
+        source_id=sid, as_of=None, status="no_data", method="reference_basket",
+        basket=("600036",), lookback_days=400))
+
+    got = await p.source_watermark()
+    assert got["status"] == "ok"
+    assert got["as_of"] == "2026-12-28"
+    assert got["method"] == "provider_daily_max_date"
+    assert "no_data" in got["detail"]
+    assert daily.calls == ["select max(date) as d from public.scraw_600036_daily"]
+
+
+@pytest.mark.asyncio
+async def test_watermark_stays_no_data_when_shard_and_mirror_both_fail(monkeypatch):
+    class ShardDownReader(FakeReader):
+        async def __call__(self, sql, *args):
+            if "semantic_observations_all" in sql:
+                raise RuntimeError("shard down")
+            return await super().__call__(sql, *args)
+
+    async def broken_daily(_sql, *_args):
+        raise RuntimeError("mirror down")
+
+    p = _provider(
+        ShardDownReader(bars=[]),
+        registry_source_id="astock_daily",
+        daily_fetcher=broken_daily,
+    )
+    import fd_open_data_mcp.price_sources.registry as reg_mod
+    from fd_open_data_mcp.price_sources.watermark import Watermark
+    monkeypatch.setattr(reg_mod, "watermark_for", lambda sid, **_kw: Watermark(
+        source_id=sid, as_of=None, status="no_data", method="reference_basket",
+        basket=("600036",), lookback_days=400))
+
+    got = await p.source_watermark()
+    assert got["status"] == "no_data"
+    assert got["as_of"] is None
+
+
+@pytest.mark.asyncio
 async def test_watermark_prefers_the_registry_when_it_answers(monkeypatch):
     """注册表能答就用它（三路读同一对象的纪律），不要越位自证。"""
     p = _provider(FakeReader(bars=[]), registry_source_id="astock_daily")
