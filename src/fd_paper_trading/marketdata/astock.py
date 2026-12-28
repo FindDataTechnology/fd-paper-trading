@@ -100,7 +100,12 @@ _ENTITY_FAMILY: dict[str, str] = {
 #: to self-proving max dates. Cold import of fd_open_data_mcp on a 200m CPU pod
 #: measured ~8s + ~4s query (2026-12-29), which used to eat the entire 6s ops
 #: probe timeout before the pinned-shard / daily-mirror fallback could run.
-REGISTRY_WATERMARK_TIMEOUT_SECONDS = 2.5
+REGISTRY_WATERMARK_TIMEOUT_SECONDS = 1.0
+
+# The pinned-shard max-date probe can also block on a dead foreign server.
+# Keep the whole waterfall (registry + shard + daily mirror) inside the 6s ops
+# probe budget even on a cold pod.
+PROVIDER_MAX_DATE_TIMEOUT_SECONDS = 1.5
 
 _ENTITY_TYPES: tuple[str, ...] = ("stock", "index", "fund")
 
@@ -301,7 +306,17 @@ class AstockMarketDataProvider(MarketDataProvider):
         method = "provider_max_date"
         via_detail = "derived from the pinned source itself"
         try:
-            as_of = await self._max_bar_date()
+            as_of = await asyncio.wait_for(
+                self._max_bar_date(),
+                timeout=PROVIDER_MAX_DATE_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            logger.warning(
+                "source_watermark(%s): provider max-date probe exceeded %.1fs; "
+                "falling back to daily mirror",
+                self._registry_source_id,
+                PROVIDER_MAX_DATE_TIMEOUT_SECONDS,
+            )
         except Exception:  # noqa: BLE001
             logger.warning("source_watermark(%s): provider fallback failed",
                            self._registry_source_id, exc_info=True)

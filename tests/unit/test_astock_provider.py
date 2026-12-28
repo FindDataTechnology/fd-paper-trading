@@ -745,6 +745,40 @@ async def test_watermark_does_not_let_a_slow_registry_import_eat_the_probe_budge
 
 
 @pytest.mark.asyncio
+async def test_watermark_caps_slow_pinned_shard_probe_before_daily_mirror(monkeypatch):
+    """A hung shard max-date probe must not consume the daily-mirror budget."""
+    import time
+
+    import fd_paper_trading.marketdata.astock as astock_mod
+
+    class DailyReader:
+        async def __call__(self, sql, *args):
+            return [{"d": date(2026, 12, 28)}]
+
+    p = _provider(FakeReader(bars=[]), registry_source_id="astock_daily", daily_fetcher=DailyReader())
+    p._decl = _Decl()
+    p._decl_loaded = True
+
+    def slow_registry():
+        return {"status": "no_data", "as_of": None}
+
+    async def slow_shard():
+        await __import__("asyncio").sleep(0.3)
+        return None
+
+    monkeypatch.setattr(p, "_registry_watermark", slow_registry)
+    monkeypatch.setattr(p, "_max_bar_date", slow_shard)
+    monkeypatch.setattr(astock_mod, "PROVIDER_MAX_DATE_TIMEOUT_SECONDS", 0.05)
+    started = time.monotonic()
+    got = await p.source_watermark()
+    elapsed = time.monotonic() - started
+    assert got["status"] == "ok"
+    assert got["as_of"] == "2026-12-28"
+    assert got["method"] == "provider_daily_max_date"
+    assert elapsed < 0.25
+
+
+@pytest.mark.asyncio
 async def test_watermark_stays_no_data_when_shard_and_mirror_both_fail(monkeypatch):
     class ShardDownReader(FakeReader):
         async def __call__(self, sql, *args):
