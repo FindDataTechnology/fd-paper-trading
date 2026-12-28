@@ -96,6 +96,12 @@ _ENTITY_FAMILY: dict[str, str] = {
 #: 场内 ETF/LOF 的日线一直在库里（concept 383-388、``source_used='akshare'``、
 #: entity_type='fund'），而此前解析写死 stock/index ⇒ 有价也永远 ``no_quote``。
 #: 加它不改变个股读数：个股仍由 pinned 源管辖（见 ``_family_source``）。
+#: How long source_watermark waits for the registry DB path before falling back
+#: to self-proving max dates. Cold import of fd_open_data_mcp on a 200m CPU pod
+#: measured ~8s + ~4s query (2026-12-29), which used to eat the entire 6s ops
+#: probe timeout before the pinned-shard / daily-mirror fallback could run.
+REGISTRY_WATERMARK_TIMEOUT_SECONDS = 2.5
+
 _ENTITY_TYPES: tuple[str, ...] = ("stock", "index", "fund")
 
 _SYMBOL_RE = re.compile(r"^(?P<code>\d{6})(?:\.(?P<venue>SH|SS|SZ|SHE))?$", re.I)
@@ -258,7 +264,18 @@ class AstockMarketDataProvider(MarketDataProvider):
         if not self._registry_source_id:
             return None
         try:
-            mark = await asyncio.to_thread(self._registry_watermark)
+            mark = await asyncio.wait_for(
+                asyncio.to_thread(self._registry_watermark),
+                timeout=REGISTRY_WATERMARK_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            logger.warning(
+                "source_watermark(%s): registry watermark exceeded %.1fs; "
+                "falling back to provider max-date probe",
+                self._registry_source_id,
+                REGISTRY_WATERMARK_TIMEOUT_SECONDS,
+            )
+            mark = None
         except Exception:  # noqa: BLE001 - 水位是尽力而为，绝不影响交易路径
             logger.warning(
                 "source_watermark(%s) unavailable; falling back to the provider's own max date",

@@ -705,6 +705,46 @@ async def test_watermark_uses_daily_mirror_when_pinned_shard_is_down(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_watermark_does_not_let_a_slow_registry_import_eat_the_probe_budget(monkeypatch):
+    """Cold fd_open_data_mcp import must not block the provider fallback path."""
+    import time
+
+    import fd_paper_trading.marketdata.astock as astock_mod
+
+    class ShardDownReader(FakeReader):
+        async def __call__(self, sql, *args):
+            if "semantic_observations_all" in sql:
+                raise RuntimeError("shard_xinru3 unreachable")
+            return await super().__call__(sql, *args)
+
+    class DailyReader:
+        async def __call__(self, sql, *args):
+            return [{"d": date(2026, 12, 28)}]
+
+    p = _provider(
+        ShardDownReader(bars=[]),
+        registry_source_id="astock_daily",
+        daily_fetcher=DailyReader(),
+    )
+    p._decl = _Decl()
+    p._decl_loaded = True
+    monkeypatch.setattr(astock_mod, "REGISTRY_WATERMARK_TIMEOUT_SECONDS", 0.05)
+
+    def slow_registry():
+        time.sleep(0.3)
+        return {}
+
+    monkeypatch.setattr(p, "_registry_watermark", slow_registry)
+    started = time.monotonic()
+    got = await p.source_watermark()
+    elapsed = time.monotonic() - started
+    assert got["status"] == "ok"
+    assert got["as_of"] == "2026-12-28"
+    assert got["method"] == "provider_daily_max_date"
+    assert elapsed < 0.25
+
+
+@pytest.mark.asyncio
 async def test_watermark_stays_no_data_when_shard_and_mirror_both_fail(monkeypatch):
     class ShardDownReader(FakeReader):
         async def __call__(self, sql, *args):
