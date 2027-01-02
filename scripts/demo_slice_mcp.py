@@ -4,7 +4,7 @@
 
 `domain-demo-vertical-slice` 的「真实落点」证据。与 `demo_clickthrough.py`（走 REST）
 互补：那条证明「网页能用」，这条证明「**通过 MCP 接口的 agent 能用**」——而 agent 才是
-壹座/谦面客户实际的那个调用者。
+壹座/FACET客户实际的那个调用者。
 
 链路（全部对公网求值，2026-11-27 实测通）：
 
